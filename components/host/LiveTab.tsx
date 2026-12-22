@@ -67,7 +67,18 @@ function QuestionList({ v, run, hidden }: { v: HostView; run: Run; hidden: boole
   }, [cur?.id]);
   return (
     <div className="card" style={{ flex: 1, padding: '11px 8px 8px', display: 'flex', flexDirection: 'column', minHeight: 140 }}>
-      <h2 className="lbl" style={{ margin: '0 8px 6px' }}>{round >= 6 ? 'Sudden death' : `Round ${round}`}{hidden ? ', answers hidden' : ''}</h2>
+      <h2 className="lbl" style={{ margin: '0 8px 6px' }}>{cur?.game.tiebreak ? 'Sudden death' : `Round ${round}`}{hidden ? ', answers hidden' : ''}</h2>
+      {v.questions[0]?.section?.startsWith('Questions ') && <a className="btn sm" style={{marginBottom:8}} href="/buzzer/host/preview/" target="_blank" rel="noopener">Preview categories ↗</a>}
+      {v.questions[0]?.section && (
+        <select className="btn" aria-label="Jump to round" disabled={!canLoad || v.ended} value="" style={{ width: '100%', marginBottom: 8 }}
+          onChange={e => { if (e.target.value) run({k:'load', idx:Number(e.target.value)}); }}>
+          <option value="">Jump to round…</option>
+          {v.questions.filter((q,i,qs) => q.section && q.round !== qs[i-1]?.round).map(q => {
+            const next = v.questions.find(x => x.round === q.round && !x.outcome);
+            return <option key={q.round} value={next?.idx ?? ''} disabled={!next}>{q.round}. {q.section}</option>;
+          })}
+        </select>
+      )}
       <div ref={box} style={{ overflow: 'auto', display: 'flex', flexDirection: 'column', gap: 1, minHeight: 0 }}>
         {list.map((q) => {
           const on = cur?.idx === q.idx;
@@ -91,13 +102,31 @@ function QuestionList({ v, run, hidden }: { v: HostView; run: Run; hidden: boole
 
 function AnswerCard({ c, priv, peek, setPeek }: { c: HostCurrent; priv: boolean; peek: boolean; setPeek: (on: boolean) => void }) {
   const shown = c.game.phase === 'revealed';
+  const guide = c.game.instruction;
+  const prompt = c.text.split('\n').join(' · ');
   const secret = priv && !shown;
   const hold = secret ? { onPointerDown: () => setPeek(true), onPointerUp: () => setPeek(false), onPointerLeave: () => setPeek(false), onPointerCancel: () => setPeek(false), onContextMenu: (e: React.MouseEvent) => e.preventDefault() } : {};
   return (
+    <>
+    {guide && !shown && (
+      <section className="card" style={{ padding: '14px 18px', borderLeft: '4px solid var(--gold)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <span className="pill gold">{c.game.tiebreak ? 'Tie-breaker' : `Question ${c.idx + 1}`}</span>
+          <h2 style={{ fontSize: 21, fontWeight: 800 }}>{c.roundName}</h2>
+        </div>
+        <p style={{ margin: '9px 0', fontSize: 17, lineHeight: 1.35 }}>
+          <b style={{ color: 'var(--gold)', marginRight: 10 }}>Say</b>{guide}
+        </p>
+        <div style={{ background: 'var(--ink)', padding: '9px 13px', borderRadius: 9, fontSize: c.game.format === 'emoji' ? 32 : 20, fontWeight: 700 }}>
+          {c.game.category && <span style={{ color: 'var(--mute)', marginRight: 12 }}>{c.game.category}</span>}
+          {prompt}
+        </div>
+      </section>
+    )}
     <div className="card" {...hold} style={{ padding: '13px 18px', borderColor: secret ? 'rgba(61,220,132,.5)' : undefined, userSelect: secret ? 'none' : undefined, cursor: secret ? 'pointer' : undefined }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, marginBottom: 8 }}>
         <h2 className="lbl" style={{ color: secret ? 'var(--ok)' : undefined }}>{shown ? 'Answer, now on the projector' : !secret ? 'Answer, only you see it' : peek ? 'Answer, shown while you hold' : 'Answer, hidden'}</h2>
-        <span className="lbl" style={{ textAlign: 'right' }}>{c.clue ? `Clue: ${c.clue}` : 'No clue'}</span>
+        <span className="lbl" style={{ textAlign: 'right' }}>{c.clue ? `Clue: ${c.clue}` : guide ? null : 'No clue'}</span>
       </div>
       {!secret ? (
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 16, flexWrap: 'wrap' }}>
@@ -115,10 +144,11 @@ function AnswerCard({ c, priv, peek, setPeek }: { c: HostCurrent; priv: boolean;
           <span style={{ marginLeft: 'auto', fontSize: 15, fontWeight: 600 }}>Hold <K>H</K> to see it</span>
         </div>
       )}
-      {(c.game.phase === 'ready' || c.game.phase === 'live') && <p style={{ marginTop: 10, padding: '9px 13px', borderRadius: 9, background: 'var(--ink)', fontSize: 17 }}><b style={{ color: 'var(--mute)', fontSize: 14, marginRight: 8 }}>Say</b>Question {c.idx + 1}. {c.text}</p>}
+      {!guide && (c.game.phase === 'ready' || c.game.phase === 'live') && <p style={{ marginTop: 10, padding: '9px 13px', borderRadius: 9, background: 'var(--ink)', fontSize: 17 }}><b style={{ color: 'var(--mute)', fontSize: 14, marginRight: 8 }}>Say</b>Question {c.idx + 1}. {c.game.category && `(${c.game.category}) `}{prompt}</p>}
       {c.note && !shown && <p style={{ marginTop: 8, fontSize: 15, color: 'var(--warn)' }}><b>Note:</b> {c.note}</p>}
       {shown && c.fact && <p style={{ marginTop: 10, padding: '9px 13px', borderRadius: 9, background: 'var(--ink)', fontSize: 17 }}><b style={{ color: 'var(--mute)', fontSize: 14, marginRight: 8 }}>Read out</b>{c.fact}</p>}
     </div>
+    </>
   );
 }
 
@@ -208,7 +238,7 @@ function Stage({ v, c, run, now, name }: { v: HostView; c: HostCurrent; run: Run
           <span style={{ fontSize: 17, color: '#d9d0f5' }}>{!armed ? 'Phones and projector light up together' : g.closing ? `${g.pressed.length} of ${teamsLeft.length} pressed. Order so far` : 'Waiting for the first buzz'}</span>
           <span className="disp num" style={{ marginLeft: 'auto', fontSize: 54, lineHeight: 1, color: left <= 5000 ? 'var(--bad)' : undefined }}>{Math.max(0, Math.ceil(left / 1000))}</span>
         </div>
-        <div style={{ height: 12, borderRadius: 6, background: 'rgba(255,255,255,.12)' }}><div style={{ width: `${Math.max(0, Math.min(100, (left / (g.closing ? g.othersMs : g.buzzMs)) * 100))}%`, height: '100%', borderRadius: 6, background: left <= 5000 ? '#ff4d5e' : 'var(--gold)' }} /></div>
+        <div style={{ height: 12, borderRadius: 6, background: 'rgba(255,255,255,.12)' }}><div style={{ width: `${Math.max(0, Math.min(100, (left / (g.closing ? Math.max(1, g.othersMs) : g.buzzMs)) * 100))}%`, height: '100%', borderRadius: 6, background: left <= 5000 ? '#ff4d5e' : 'var(--gold)' }} /></div>
         <div style={{ display: 'grid', gridTemplateColumns: `repeat(${v.teams.length}, minmax(0, 1fr))`, gap: 9 }}>
           {v.teams.map((t) => {
             // Sorted by press time, so a slow phone's earlier press moves up when it arrives.
@@ -232,7 +262,7 @@ function Stage({ v, c, run, now, name }: { v: HostView; c: HostCurrent; run: Run
         {g.clue && <p style={{ textAlign: 'center' }}><span className="pill gold" style={{ fontSize: 16, minHeight: 34 }}>Clue on the projector: {g.clue}</span></p>}
         <div style={{ marginTop: 'auto', display: 'flex', gap: 10 }}>
           {g.closing ? <button type="button" className="btn gold" style={{ flex: 1, minHeight: 60, fontSize: 18 }} onClick={once(() => run({ k: 'closeBuzz' }))}>Show the list now</button>
-            : c.clue && !g.clue ? <button type="button" className="btn line" style={{ flex: 1, minHeight: 60, fontSize: 17 }} onClick={once(() => run({ k: 'clue' }))}>Nobody knows it? Show the clue <K>L</K></button> : null}
+            : c.clue && !g.clue ? <button type="button" className="btn line" style={{ flex: 1, minHeight: 60, fontSize: 17 }} onClick={once(() => run({ k: 'clue' }))}>{g.format === 'clue' ? `Next clue · +${v.rules.correct - 10}` : 'Nobody knows it? Show the clue'} <K>L</K></button> : null}
         </div>
       </>
     );

@@ -184,6 +184,27 @@ export function ShowsPage({ initialShows, initialBackups }: { initialShows: Show
         <button type="button" className="btn" onClick={() => fresh(true)}>New practice run</button>
         <button type="button" className="btn gold" onClick={() => fresh(false)}>New show</button>
       </Head>
+      <section className="card" style={{ display: 'flex', gap: 24, flexWrap: 'wrap', alignItems: 'center', padding: 24, marginBottom: 24 }}>
+        <div style={{ flex: '1 1 320px' }}>
+          <span className="pill gold">GAME 3</span>
+          <h2 className="disp" style={{ fontSize: 32, margin: '8px 0' }}>Buzzer Round</h2>
+          <p>5 round-robin rounds · 8 categories · 40 questions · 3 tie-breakers</p>
+          <p style={{ color: 'var(--mute)', marginTop: 6 }}>Use Game-3.json for a separate show with fixed questions and rules. Your teams and buzzers stay paired.</p>
+        </div>
+        <label className="btn gold" style={{ cursor: 'pointer' }}>Choose Game 3 file
+          <input type="file" accept=".json" style={{ width: 1, opacity: 0 }} onChange={async e => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            if (!file) return;
+            if (file.size > 100000) return say('Choose Game-3.json.', true);
+            try {
+              const deck = JSON.parse(await file.text());
+              if (confirm('Open Game 3 with fresh scores? The current show will be saved.'))
+                await act({do: 'new', name: 'Game 3 · Buzzer Round', deck}, 'Game 3 is ready. Open the live show.');
+            } catch { say('Could not load Game-3.json.', true); }
+          }} />
+        </label>
+      </section>
       <div style={{ overflowX: 'auto' }}>
         <table className="tbl" style={{ minWidth: 780 }}>
           <thead><tr><th scope="col" style={{ width: '28%' }}>Show</th><th scope="col" style={{ width: '17%' }}>Made</th><th scope="col" style={{ width: '16%' }}>Played</th><th scope="col" style={{ width: '17%' }}>Status</th><th scope="col" style={{ width: '22%' }}>Action</th></tr></thead>

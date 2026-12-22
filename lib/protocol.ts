@@ -130,6 +130,9 @@ export interface PhotoRow {
 }
 
 export interface GameView {
+  format?: string;
+  instruction?: string;
+  category?: string;
   phase: Phase;
   paused: boolean;
   armAt: number | null;
@@ -195,6 +198,7 @@ export interface Stats {
 }
 
 export interface ScreenView {
+  roundRobin?: boolean;
   kind: 'screen';
   program: Scene;
   programSince: number;
@@ -239,6 +243,7 @@ export interface DeviceView {
 }
 
 export interface QuestionListItem {
+  section?: string;
   idx: number;
   id: number;
   round: number;

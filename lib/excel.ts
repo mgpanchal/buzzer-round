@@ -157,7 +157,7 @@ export async function resultsWorkbook(d: DatabaseSync, s: GameState, log: { at: 
   const qs = sheet('Questions', [['No.', 6], ['Round', 14], ['Type', 12], ['Question', 50], ['Answer', 28], ['Result', 14], ['Won by', 24], ['Wrong answers', 40]]);
   s.qs.forEach((q, i) => {
     const h = s.history[q.id];
-    qs.addRow([i + 1, q.round >= 6 ? 'Sudden death' : q.round, KIND_LABEL[q.kind], q.text, q.answer, h ? (h.outcome === 'correct' ? 'Right' : 'Nobody') : 'Not played', h?.team ? teams.get(h.team) : '', (h?.wrongBy ?? []).map((t) => teams.get(t) ?? t).join(', ')]);
+    qs.addRow([i + 1, q.round > (s.rules?.rounds.length ?? 5) ? 'Sudden death' : q.round, KIND_LABEL[q.kind], q.text, q.answer, h ? (h.outcome === 'correct' ? 'Right' : 'Nobody') : 'Not played', h?.team ? teams.get(h.team) : '', (h?.wrongBy ?? []).map((t) => teams.get(t) ?? t).join(', ')]);
   });
   const lg = sheet('Log', [['Time', 22], ['What happened', 70], ['Undone', 10]]);
   for (const e of log) lg.addRow([new Date(e.at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }), e.text, e.undone ? 'yes' : '']);

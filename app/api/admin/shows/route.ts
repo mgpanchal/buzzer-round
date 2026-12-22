@@ -1,3 +1,5 @@
+import { Deck, gameThree } from '@/lib/gameThree';
+import { appendEvent, listTeams, getRules } from '@/lib/store';
 import { z } from 'zod';
 import { showSummaries } from '@/lib/adminData';
 import { db } from '@/lib/db';
@@ -14,7 +16,7 @@ export async function GET(req: Request) {
 }
 
 const Body = z.discriminatedUnion('do', [
-  z.object({ do: z.literal('new'), name: z.string().trim().min(2, 'Give the show a name').max(40) }),
+  z.object({ do: z.literal('new'), deck: Deck.optional(), name: z.string().trim().min(2, 'Give the show a name').max(40) }),
   z.object({ do: z.literal('switch'), id: z.number().int() }),
   z.object({ do: z.literal('delete'), id: z.number().int(), confirm: z.string() }),
 ]);
@@ -30,6 +32,9 @@ export async function POST(req: Request) {
   if (a.do === 'new') {
     backupNow(d, 'before-new-show');
     const id = createShow(d, a.name);
+    if (a.deck) appendEvent(d, id, 1, Date.now(), {
+      type: 'START', teams: listTeams(d).map(t => t.id), ...gameThree(a.deck, getRules(d)),
+    });
     audit(d, 'host', `New show “${a.name}”`);
     hub?.switchShow(id);
   } else if (a.do === 'switch') {

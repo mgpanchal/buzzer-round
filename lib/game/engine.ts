@@ -32,7 +32,12 @@ export interface GameMedia {
 
 export interface GameQuestion {
   id: number;
-  round: number; // 1-5; 6 = sudden-death tie-break
+  round: number; // Sudden death follows the configured rounds.
+  format?: string;
+  topic?: string;
+  instruction?: string;
+  category?: string;
+  lastClue?: string;
   kind: Kind;
   text: string;
   answer: string;
@@ -129,6 +134,7 @@ export interface Current {
   wrongBy: string[];
   /** The host put the clue on the projector for this question (nobody knew it). */
   clueShown?: boolean;
+  secondShown?: boolean;
 }
 
 export interface Outcome {
@@ -221,9 +227,14 @@ export const EMPTY: GameState = {
 
 /* ------------------------------------------------------------------ helpers */
 
+export function award(s: GameState) {
+  const c = s.cur;
+  return c?.q.lastClue ? (c.clueShown ? 10 : c.secondShown ? 20 : 30) : s.rules?.correct ?? 1;
+}
+
 export function roundCfg(s: GameState, round: number): RoundCfg {
-  if (round >= 6) return { name: 'Sudden death', kind: 'mixed', buzzSec: 60 };
-  const r = s.rules?.rounds[Math.min(Math.max(round, 1), 5) - 1];
+  if (round > (s.rules?.rounds.length ?? 5)) return { name: 'Sudden death', kind: 'mixed', buzzSec: 60 };
+  const r = s.rules?.rounds[Math.max(round, 1) - 1];
   if (!r) return { name: `Round ${round}`, kind: 'mixed', buzzSec: 60 };
   return s.rules?.order === 'mixed' ? { name: `Round ${round}`, kind: 'mixed', buzzSec: r.buzzSec } : r;
 }
@@ -248,7 +259,9 @@ function startClip(c: Current, at: number, from?: number): ClipState | null {
 
 /** The question to play next: the first one not played yet, after the current one. */
 export function nextIndex(s: GameState): number | null {
-  for (let i = 0; i < s.qs.length; i++) {
+  const start = s.rules?.tieQuestions && s.cur ? s.cur.idx + 1 : 0;
+  for (let offset = 0; offset < s.qs.length; offset++) {
+    const i = (start + offset) % s.qs.length;
     if (s.history[s.qs[i].id]) continue;
     if (s.cur && s.cur.q.id === s.qs[i].id) continue;
     return i;
@@ -379,13 +392,13 @@ export function reduce(s: GameState, { at, ev }: Stamped): GameState {
       if (c && c.phase !== 'ready' && c.phase !== 'revealed') return s; // show the answer of the one on air first
       const prevRound = c ? c.q.round : null;
       let cur = freshCurrent(s, ev.idx);
-      if (cur.q.round >= 6 && s.teams.length) {
+      if (cur.q.round > (s.rules?.rounds.length ?? 5) && s.teams.length) {
         // Sudden death: only the teams tied for first may buzz.
         const top = leaders(s);
         cur = { ...cur, locked: s.teams.map((t) => t.id).filter((id) => !top.includes(id)) };
       }
       let next: GameState = { ...s, cur };
-      if (s.autopilot) next = setScene(next, cur.q.round >= 6 ? 'sudden' : prevRound !== cur.q.round ? 'round' : 'game', at);
+      if (s.autopilot) next = setScene(next, cur.q.round > (s.rules?.rounds.length ?? 5) ? 'sudden' : prevRound !== cur.q.round ? 'round' : 'game', at);
       return next;
     }
     case 'PLAY': {
@@ -534,9 +547,13 @@ export function reduce(s: GameState, { at, ev }: Stamped): GameState {
     }
     case 'CLUE': {
       if (!c || !c.q.clue || c.clueShown) return s;
-      if (c.phase === 'live') return { ...s, cur: { ...c, clueShown: true } };
+      const step = c.q.lastClue && !c.secondShown ? { secondShown: true } : { clueShown: true };
+      if (c.phase === 'live') {
+        if (c.q.lastClue && (c.paused || c.buzzes.length)) return s;
+        return { ...s, cur: { ...c, ...step } };
+      }
       if (c.phase !== 'closed' || !s.teams.some((t) => !c.locked.includes(t.id))) return s;
-      return { ...s, cur: { ...reopened(c, ev), clueShown: true } };
+      return { ...s, cur: { ...reopened(c, ev), ...step } };
     }
     case 'AGAIN': {
       if (!c || c.phase !== 'closed' || !s.teams.some((t) => !c.locked.includes(t.id))) return s;
@@ -546,7 +563,7 @@ export function reduce(s: GameState, { at, ev }: Stamped): GameState {
     case 'SWAP': {
       if (!c || c.idx !== ev.idx || c.wrongBy.length || (c.phase !== 'ready' && c.phase !== 'live' && c.phase !== 'closed')) return s;
       const next = { ...s, qs: s.qs.map((n, i) => (i === ev.idx ? { ...ev.q, round: n.round } : n)) };
-      return { ...next, cur: { ...freshCurrent(next, ev.idx), locked: c.q.round >= 6 ? c.locked : [] } };
+      return { ...next, cur: { ...freshCurrent(next, ev.idx), locked: c.q.round > (s.rules?.rounds.length ?? 5) ? c.locked : [] } };
     }
     case 'REVEAL': {
       if (!c || c.phase === 'revealed') return s;
@@ -560,7 +577,7 @@ export function reduce(s: GameState, { at, ev }: Stamped): GameState {
         // The +1 is recorded now, at the reveal.
         const team = c.solvedBy;
         const w = c.winner;
-        const pts = s.rules?.correct ?? 1;
+        const pts = award(s);
         const teams = s.teams.map((t) => {
           if (t.id !== team) return { ...t, streak: 0 };
           const streak = t.streak + 1;

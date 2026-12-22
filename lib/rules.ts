@@ -4,12 +4,14 @@ import { KINDS, type Kind } from './questions';
 /** Game rules, edited in Settings. Every show takes a copy at its start, so replays never change. */
 
 export interface RoundCfg {
+  hint?: string;
   name: string;
   kind: Kind | 'mixed';
   buzzSec: number;
 }
 
 export interface Rules {
+  tieQuestions?: import('./game/engine').GameQuestion[];
   correct: number;
   wrong: number;
   rebound: boolean;

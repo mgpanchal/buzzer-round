@@ -189,7 +189,7 @@ export default function HostConsole() {
       <header style={{ flex: 'none', display: 'flex', alignItems: 'center', gap: 14, minHeight: 60, padding: '8px 20px', background: 'var(--ink)', borderBottom: '1px solid rgba(255,255,255,.12)', whiteSpace: 'nowrap' }}>
         <div style={{ fontWeight: 800, fontSize: 18, lineHeight: 1, letterSpacing: '.04em' }}>BUZZER <span style={{ color: 'var(--gold)' }}>ROUND</span></div>
         <span className="tag" style={{ background: status !== 'open' || v.ended || !cur ? '#4a4466' : undefined }}>{status !== 'open' ? 'Reconnecting' : v.ended ? 'Ended' : cur ? 'Live' : 'Not started'}</span>
-        <b className="num" style={{ fontSize: 16, flex: cur ? 'none' : undefined, overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>{cur ? (cur.round >= 6 ? 'Sudden death' : `Q${cur.idx + 1} of ${v.total}`) : v.show.name}</b>
+        <b className="num" style={{ fontSize: 16, flex: cur ? 'none' : undefined, overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>{cur ? (cur.game.tiebreak ? 'Sudden death' : `Q${cur.idx + 1} of ${v.total}`) : v.show.name}</b>
         <nav aria-label="Control room" style={{ display: 'flex', gap: 4 }}>
           {TABS.map(([id, label]) => <button key={id} type="button" className="tab" aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>)}
         </nav>

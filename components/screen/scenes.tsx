@@ -14,7 +14,7 @@ export function Title({ v }: { v: ScreenView }) {
   const rounds = v.rounds.filter((r) => r.count > 0).length;
   return (
     <Frame pad="40px 48px 30px" style={{ alignItems: 'center' }}>
-      <div className="kicker" style={{ color: '#22e1ff' }}>{v.teams.length} teams · 1 buzzer each · fastest finger speaks</div>
+      <div className="kicker" style={{ color: '#22e1ff' }}>{(v.roundRobin || v.rounds.length === 8) && 'Game 3 · '}{v.teams.length} teams · 1 buzzer each · fastest finger speaks</div>
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 24 }}>
         <h1 aria-label="Buzzer Round" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 24 }}>
           {['BUZZER', 'ROUND'].map((w, wi) => (
@@ -36,7 +36,7 @@ export function Title({ v }: { v: ScreenView }) {
           ))}
         </h1>
         <div style={{ fontWeight: 700, fontSize: 36, lineHeight: 1.1, marginTop: 10 }}>Guess it. <span style={{ color: '#ff3d9a' }}>Buzz it.</span> <span style={{ color: '#ffc940' }}>Say it.</span></div>
-        <span className="chip num">{v.total} questions{rounds > 1 ? ` · ${rounds} rounds` : ''} · 1 champion</span>
+        <span className="chip num">{v.total} questions{rounds > 1 ? ` · ${rounds} rounds` : ''} · {v.roundRobin ? '8 categories' : '1 champion'}</span>
       </div>
       <div style={{ display: 'flex', gap: 72, alignItems: 'flex-end' }}>
         {v.teams.map((t) => (
@@ -192,12 +192,13 @@ const HOW = {
 export function RoundIntro({ v }: { v: ScreenView }) {
   const r = v.round;
   if (!r) return <Title v={v} />;
-  if (r.no >= 6) return <Sudden v={v} />;
+  if (r.no > v.rounds.length) return <Sudden v={v} />;
+  const upcoming = v.roundRobin && v.game?.phase === 'ready' && v.game.roundNo === r.no ? v.game : null;
   const facts: [string, string, string][] = [
     [String(r.count), r.count === 1 ? 'question in this round' : 'questions in this round', '#fff'],
     [`${r.buzzSec} s`, 'to buzz on each question', '#fff'],
-    [`+${v.points.correct}`, 'for a right answer', '#3ddc84'],
-    [`−${v.points.wrong}`, v.points.rebound ? 'for a wrong one, then the next team answers' : 'for a wrong answer', '#ff8a96'],
+    [v.roundRobin ? '+10' : v.rounds.length === 8 ? (r.no === 4 ? '+30 / 20 / 10' : '+10') : `+${v.points.correct}`, v.roundRobin || v.rounds.length === 8 ? 'for a right answer within 10 seconds' : 'for a right answer', '#3ddc84'],
+    [`−${v.points.wrong}`, v.roundRobin || v.rounds.length === 8 ? 'for a miss. Other teams can buzz again.' : v.points.rebound ? 'for a wrong one, then the next team answers' : 'for a wrong answer', '#ff8a96'],
   ];
   return (
     <Frame pad="40px 48px 32px">
@@ -205,15 +206,15 @@ export function RoundIntro({ v }: { v: ScreenView }) {
         <div style={{ width: 660, flex: 'none', display: 'flex', flexDirection: 'column', gap: 22 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 18 }}>
             <span style={{ animation: 'slam .5s both' }}><span className="buzzO" style={{ width: 62, height: 62, display: 'grid', placeItems: 'center', margin: 7 }}><Icon n={r.kind} s={32} c="#fff" w={2.2} /></span></span>
-            <span className="kicker num" style={{ color: '#ff8fc4', fontSize: 22 }}>Round {r.no} of {v.rounds.length}</span>
+            <span className="kicker num" style={{ color: '#ff8fc4', fontSize: 22 }}>Round {r.no} of {v.rounds.length}{upcoming && ` · Question ${upcoming.no}`}</span>
           </div>
-          <TileWords text={r.name} width={650} max={84} />
-          <p style={{ fontSize: 27, fontWeight: 600, lineHeight: 1.35, marginTop: 10 }}>{HOW[r.kind]}</p>
+          <TileWords text={upcoming?.roundName ?? r.name} width={650} max={84} />
+          <p style={{ fontSize: 27, fontWeight: 600, lineHeight: 1.35, marginTop: 10 }}>{upcoming?.instruction || r.hint || HOW[r.kind]}</p>
         </div>
         <div style={{ flex: 1, display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 16 }}>
           {facts.map(([b, s, c]) => (
             <div key={s} className="glass" style={{ padding: '22px 22px' }}>
-              <b className="num" style={{ display: 'block', fontWeight: 800, fontSize: 46, lineHeight: 1, color: c }}>{b}</b>
+              <b className="num" style={{ display: 'block', fontWeight: 800, fontSize: b.length > 8 ? 32 : 46, lineHeight: 1, color: c }}>{b}</b>
               <span style={{ display: 'block', marginTop: 10, fontSize: 19, fontWeight: 500, color: '#d9d0f5' }}>{s}</span>
             </div>
           ))}
@@ -225,7 +226,7 @@ export function RoundIntro({ v }: { v: ScreenView }) {
           {v.rounds.map((x) => {
             const on = x.no === r.no;
             return (
-              <div key={x.no} style={{ flex: 1, minWidth: 0, padding: '13px 16px', borderRadius: 12, border: `1px solid ${on ? '#ff3d9a' : 'rgba(255,255,255,.14)'}`, background: on ? '#c81a6c' : 'rgba(255,255,255,.04)', color: on ? '#fff' : '#bdb2e0', fontWeight: 700, fontSize: 18, lineHeight: 1.2 }}>
+              <div key={x.no} style={{ flex: 1, minWidth: 0, padding: v.rounds.length === 8 ? '10px' : '13px 16px', borderRadius: 12, border: `1px solid ${on ? '#ff3d9a' : 'rgba(255,255,255,.14)'}`, background: on ? '#c81a6c' : 'rgba(255,255,255,.04)', color: on ? '#fff' : '#bdb2e0', fontWeight: 700, fontSize: 18, lineHeight: 1.2 }}>
                 <span className="mono" style={{ display: 'block', fontWeight: 500, fontSize: 14, marginBottom: 5 }}>R{x.no} · {x.count}</span>
                 {x.name}
               </div>
@@ -247,7 +248,7 @@ export function Scoreboard({ v }: { v: ScreenView }) {
           <div className="kicker num" style={{ color: '#22e1ff' }}>{v.played} of {v.total} questions played</div>
           <h1 style={{ fontWeight: 800, fontSize: 54, lineHeight: 1.05, marginTop: 8 }}>{v.ended ? 'Final scores' : 'Scoreboard'}</h1>
         </div>
-        {!v.ended && v.played < v.total && v.round && <span className="chip">{v.round.no >= 6 ? 'Sudden death' : `Round ${v.round.no} · ${v.round.name}`}</span>}
+        {!v.ended && v.played < v.total && v.round && <span className="chip">{v.round.no > v.rounds.length ? 'Sudden death' : `Round ${v.round.no} · ${v.round.name}`}</span>}
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         {rows.map((t, i) => (

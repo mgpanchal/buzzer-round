@@ -39,7 +39,7 @@ function Answering({ v, g, now }: { v: ScreenView; g: GameView; now: number }) {
     <Frame cut fx="calm" bg={`radial-gradient(1000px 560px at 50% 30%, ${t.color}59 0%, ${t.color}1f 48%, #0a0718 100%)`} pad="26px 44px 24px" style={{ gap: 18 }}>
       <Head v={v} g={g} note={stopped ? <span className="chip num"><Icon n="pause" s={16} />Stopped at {clock(posOf(m, now))}</span> : undefined} />
       <div className="slab" style={{ alignSelf: 'center', maxWidth: 1080, padding: '11px 34px', borderRadius: 18, boxShadow: '0 7px 0 #A8701A, 0 16px 30px rgba(0,0,0,.5), inset 0 2px 0 #fff' }}>
-        <b style={{ fontSize: fit(g.text ?? '', 32), fontWeight: 800, lineHeight: 1.2, textWrap: 'balance' }}>{g.text}</b>
+        <b style={{ fontSize: fit(g.text ?? '', 32), fontWeight: 800, lineHeight: 1.2, textWrap: 'balance' }}>{g.category && g.category + ' · '}{g.text?.split('\n').join(' · ')}</b>
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10, flex: 1, justifyContent: 'center' }}>
         {rows.map(({ id, place, p }, i) => {
@@ -115,7 +115,7 @@ function Answer({ v, g }: { v: ScreenView; g: GameView }) {
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 34 }}>
           {word}
-          <Slab text={a.text} size={88} sub={a.sub} win={!!t} min={190} turn style={{ width: 1080 }} />
+          <Slab text={a.text} size={88} sub={g.format ? a.fact || a.sub : a.sub} win={!!t} min={190} turn style={{ width: 1080 }} />
           {badge}
         </div>
       )}
@@ -141,7 +141,12 @@ function Covered({ v, g }: { v: ScreenView; g: GameView }) {
             {g.paused && !lit ? (held.length ? `Waiting for ${held.join(' and ')}` : 'We carry on in a moment') : all ? `✓ All ${loaded} buzzers loaded` : `${loaded} of ${playing.length} buzzers loaded`}
           </div>
         </div>
-        <SlabDown kind={g.kind} min={232} style={{ width: 1080 }} />
+        {g.instruction ? (
+          <div className="glass" style={{ width: 1040, padding: '34px 48px', textAlign: 'center' }}>
+            <h2 className="disp" style={{ color: '#ffc940', fontSize: 60, lineHeight: 1.1 }}>{g.roundName}</h2>
+            <p style={{ fontSize: 32, fontWeight: 600, marginTop: 18, lineHeight: 1.3 }}>{g.instruction}</p>
+          </div>
+        ) : <SlabDown kind={g.kind} min={232} style={{ width: 1080 }} />}
       </div>
       <Strip teams={v.teams} g={g} />
     </Frame>
@@ -172,7 +177,7 @@ export default function GameScene({ v, now }: { v: ScreenView; now: number }) {
     </div>
   ) : first ? <Live text={playing ? `${g.kind === 'video' ? 'Watch' : 'Listen'} first, then buzz` : 'Buzzers open now'} dim />
     : <Live calm={v.calm} text={g.closing ? (visual ? 'Last chance' : `${g.pressed.length} pressed · last chance`) : again ? 'Open again' : 'Buzzers live'} />;
-  const ring = !closed && !first && <Ring left={left} total={g.closing ? g.othersMs : g.buzzMs} size={visual ? 148 : 112} />;
+  const ring = !closed && !first && <Ring left={left} total={g.closing ? Math.max(1, g.othersMs) : g.buzzMs} size={visual ? 148 : 112} />;
   const clue = g.clue ? (
     <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'center', gap: 14, padding: '11px 28px', borderRadius: visual ? 22 : 999, background: '#ffc940', color: '#1c0f3a', boxShadow: '0 0 50px rgba(255,201,64,.45)', animation: 'slam .5s ease-out both', fontWeight: 800, fontSize: fit(g.clue, visual ? 26 : 30), lineHeight: 1.15 }}>
       <span style={{ fontSize: 17, letterSpacing: '.16em' }}>CLUE</span><span>{g.clue}</span>
@@ -192,7 +197,7 @@ export default function GameScene({ v, now }: { v: ScreenView; now: number }) {
   return (
     <Frame cut>
       <Head v={v} g={g} />
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: sounding ? 24 : 34 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: g.instruction ? 16 : sounding ? 24 : 34 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 40, minHeight: 112 }}>{status}{ring}</div>
         {sounding && (
           <div style={{ width: 1120, display: 'flex', alignItems: 'center', gap: 34 }}>
@@ -205,7 +210,34 @@ export default function GameScene({ v, now }: { v: ScreenView; now: number }) {
             </div>
           </div>
         )}
-        <Slab text={text} size={sounding ? 48 : text.length > 60 ? 76 : 64} min={sounding ? 112 : 232} turn style={{ width: sounding ? 1000 : 1080, padding: sounding ? '14px 48px' : undefined }} />
+        {g.instruction && <p style={{ fontSize: 29, fontWeight: 700, textAlign: 'center', maxWidth: 1120, lineHeight: 1.2, color: '#ffc940' }}>
+          {g.format === 'clue' ? 'Identify the person, place or thing from the clues.' : g.instruction}
+        </p>}
+        {g.format === 'odd' ? (
+          <div style={{ display: 'grid', width: 1020, gridTemplateColumns: '1fr 1fr', gap: 18 }}>
+            {text.split('\n').map((option, i) => (
+              <div key={i} className="glass" style={{ display: 'flex', alignItems: 'center', padding: '26px 30px', gap: 24, fontSize: 42, fontWeight: 800, animation: 'rise .35s both' }}>
+                <span className="tile" style={{ width: 58, lineHeight: '68px', fontSize: 36, textAlign: 'center' }}>{'ABCD'[i]}</span>{option}
+              </div>
+            ))}
+          </div>
+        ) : g.format === 'clue' ? (
+          <div style={{ width: 1020, display: 'grid', gap: 12 }}>
+            {[30,20,10].map((value, i) => {
+              const line = text.split('\n')[i];
+              const active = value === v.points.correct;
+              return <div className="glass" key={value} style={{ display: 'flex', alignItems: 'center', gap: 24, padding: '16px 24px', opacity: line ? 1 : .42, borderColor: active ? '#ffc940' : undefined }}>
+                <b className="num" style={{ color: active ? '#ffc940' : '#fff', fontSize: 40 }}>+{value}</b>
+                <span key={line} style={{ animation: 'rise .35s both', fontSize: 31, fontWeight: 700 }}>{line || 'Clue ' + (i+1)}</span>
+              </div>;
+            })}
+          </div>
+        ) : g.format === 'emoji' || g.format === 'seq' || g.format === 'vowel' ? (
+          <div style={{ textAlign: 'center' }}>
+            {g.category && <span className="chip gold">{g.category}</span>}
+            <div style={{ marginTop: 18, fontSize: g.format === 'emoji' ? 122 : text.length > 19 ? 62 : 84, fontWeight: 800, letterSpacing: '.035em', animation: 'rise .4s both' }}>{text}</div>
+          </div>
+        ) : <Slab text={text} size={sounding ? 48 : text.length > 60 ? 76 : 64} min={sounding ? 112 : 232} turn style={{ width: sounding ? 1000 : 1080, padding: sounding ? '14px 48px' : undefined }} />}
         {clue}
       </div>
       <Strip teams={v.teams} g={g} armed={armed} />

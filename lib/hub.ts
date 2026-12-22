@@ -5,7 +5,7 @@ import { WebSocket, type WebSocketServer } from 'ws';
 import { cookieFromHeader, makePhoneToken, readPhoneToken, readSession, type Role } from './auth';
 import { BASE_PATH, PUBLIC_URL } from './config';
 import {
-  buzzMs, clipPlaying, describe, EMPTY, leaders, nextIndex, othersMs, pressingEndsAt, reduce, replay, roundCfg, standings,
+  award, buzzMs, clipPlaying, describe, EMPTY, leaders, nextIndex, othersMs, pressingEndsAt, reduce, replay, roundCfg, standings,
   type BuzzRec, type GameEvent, type GameState,
 } from './game/engine';
 import { now as clockNow } from './clock';
@@ -580,10 +580,11 @@ export class Hub {
         this.closePressing();
         return null;
       case 'swap': {
+        if (s.rules?.tieQuestions) return 'Game 3 reserves its spares for sudden death.';
         if (!c || (c.phase !== 'ready' && c.phase !== 'live' && c.phase !== 'closed')) return 'Nothing to replace now.';
         if (c.wrongBy.length || (c.phase === 'live' && !c.paused)) return c.wrongBy.length ? 'A team has already answered this question. Show the answer instead.' : 'Pause first, then swap the question.';
         const used = new Set(s.qs.map((n) => n.id));
-        const spare = store.spareQuestions(this.d).find((n) => !used.has(n.id));
+        const spare = (s.rules?.tieQuestions ?? store.spareQuestions(this.d)).find((n) => !used.has(n.id));
         if (!spare) return 'No spare questions left. Add one in Settings (round: Spare).';
         if (c.q.round <= 5 && s.rules?.order !== 'mixed') store.swapWithSpare(this.d, c.q.id, spare.id);
         this.bankCache = null;
@@ -594,6 +595,7 @@ export class Hub {
       case 'clue':
         if (!c || (c.phase !== 'live' && c.phase !== 'closed')) return c?.phase === 'buzzed' ? 'A team is answering. Judge it first.' : 'No question is live.';
         if (!c.q.clue) return 'This question has no clue. Add one in Settings.';
+        if (c.q.lastClue && c.phase === 'live' && (c.paused || c.buzzes.length)) return 'Wait until the buzzers are open.';
         if (c.clueShown) return 'The clue is already on the projector.';
         if (c.phase === 'closed' && !s.teams.some((t) => !c.locked.includes(t.id))) return 'Every team has answered. Show the answer.';
         if (c.phase === 'closed') return this.beginStart('clue', cmd.force); // reopens the buzzers: confirmed start
@@ -671,7 +673,7 @@ export class Hub {
         if (s.ended) return 'Reopen the show first.';
         if (c && c.phase !== 'ready' && c.phase !== 'revealed') return 'Show the answer of the question on air first.';
         const used = new Set(s.qs.map((n) => n.id));
-        const spare = store.spareQuestions(this.d).find((n) => !used.has(n.id));
+        const spare = (s.rules?.tieQuestions ?? store.spareQuestions(this.d)).find((n) => !used.has(n.id));
         if (!spare) return 'No spare questions left. Add one in Settings (round: Spare).';
         this.stopTest();
         this.dispatch({ type: 'TIEBREAK', q: spare });
@@ -790,7 +792,7 @@ export class Hub {
   /** Called by admin routes after questions, rules or teams change: the running show picks the change up. */
   refreshData() {
     this.bankCache = null;
-    if (!this.state.started) return this.broadcast();
+    if (!this.state.started || this.state.rules?.tieQuestions) return this.broadcast();
     const tiebreaks = this.state.qs.filter((n) => n.round === 6);
     const qs = [...store.gameQuestions(this.d), ...tiebreaks];
     if (JSON.stringify(qs) !== JSON.stringify(this.state.qs)) this.dispatch({ type: 'QUESTIONS', qs });
@@ -1153,11 +1155,11 @@ export class Hub {
   private roundInfo(no: number): RoundInfo {
     const s = this.state;
     const cfg = roundCfg(s, no);
-    if (no >= 6) return { no: 6, name: cfg.name, kind: 'mixed', hint: 'One more question. The first right answer wins the night.', count: 1, buzzSec: cfg.buzzSec };
+    if (no > (s.rules?.rounds.length ?? 5)) return { no, name: cfg.name, kind: 'mixed', hint: 'One more question. The first right answer wins the night.', count: 1, buzzSec: cfg.buzzSec };
     const qs = s.qs.filter((n) => n.round === no);
     const kinds = new Set(qs.map((q) => q.kind));
     const kind = kinds.size === 1 ? [...kinds][0] : cfg.kind === 'mixed' || kinds.size > 1 ? 'mixed' : cfg.kind;
-    return { no, name: cfg.name, kind, hint: '', count: qs.length, buzzSec: cfg.buzzSec };
+    return { no, name: cfg.name, kind, hint: cfg.hint ?? '', count: qs.length, buzzSec: cfg.buzzSec };
   }
 
   /** The round a round-intro screen should show: the current one, or the next if this round just finished. */
@@ -1210,9 +1212,13 @@ export class Hub {
       starting: !!this.start_,
       answerEndsAt: c.answerEndsAt,
       answerMs: (s.rules?.answerSec ?? 5) * 1000,
-      clue: c.clueShown && c.q.clue ? c.q.clue : null,
+      clue: !c.q.lastClue && c.clueShown && c.q.clue ? c.q.clue : null,
       kind: c.q.kind,
-      text: hidden ? null : c.q.text,
+      format: c.q.format,
+      category: hidden ? undefined : c.q.category,
+      text: hidden ? null : c.q.lastClue
+        ? [c.q.text, ...(c.secondShown ? [c.q.clue] : []), ...(c.clueShown ? [c.q.lastClue] : [])].join('\n')
+        : c.q.text,
       answer: c.phase === 'revealed' ? { text: c.q.answer, sub: c.q.sub, fact: c.q.fact } : null,
       media: this.mediaView(),
       listening: c.phase === 'ready' && clipPlaying(c, now),
@@ -1223,11 +1229,12 @@ export class Hub {
       solvedBy: c.solvedBy,
       wrongBy: c.wrongBy,
       roundNo: c.q.round,
-      roundName: cfg.name,
+      roundName: c.q.topic ?? cfg.name,
+      instruction: c.q.instruction,
       no: c.idx + 1,
       noInRound: inRound.findIndex((n) => n.id === c.q.id) + 1,
       roundTotal: inRound.length,
-      tiebreak: c.q.round >= 6,
+      tiebreak: c.q.round > (s.rules?.rounds.length ?? 5),
     };
   }
 
@@ -1269,8 +1276,9 @@ export class Hub {
       sounds: store.getSounds(this.d),
       teams: this.teamViews(),
       round: this.introRound(),
-      rounds: [1, 2, 3, 4, 5].map((no) => ({ no, name: roundCfg(s, no).name, count: s.qs.filter((n) => n.round === no).length })),
-      points: { correct: r?.correct ?? 1, wrong: r?.wrong ?? 1, rebound: r?.rebound ?? true },
+      roundRobin: !!s.qs[0]?.topic,
+      rounds: (r?.rounds.map((_, i) => i + 1) ?? [1, 2, 3, 4, 5]).map((no) => ({ no, name: roundCfg(s, no).name, count: s.qs.filter((n) => n.round === no).length })),
+      points: { correct: award(s), wrong: r?.wrong ?? 1, rebound: r?.rebound ?? true },
       game: this.gameView(clockNow(), true),
       played: Object.keys(s.history).length,
       total: s.qs.length,
@@ -1344,11 +1352,11 @@ export class Hub {
         idx: c.idx,
         id: c.q.id,
         kind: c.q.kind,
-        text: c.q.text,
+        text: game.text ?? c.q.text,
         answer: c.q.answer,
         sub: c.q.sub,
         also: c.q.also,
-        clue: c.q.clue,
+        clue: c.q.lastClue && c.secondShown ? (c.clueShown ? '' : c.q.lastClue) : c.q.clue,
         fact: c.q.fact,
         note: store.getQuestion(this.d, c.q.id)?.note ?? '',
         round: c.q.round,
@@ -1375,7 +1383,7 @@ export class Hub {
     const r = s.rules;
     const used = new Set(s.qs.map((n) => n.id));
     const files = this.files();
-    const bank = this.bank();
+    const bank = r?.tieQuestions ? {unfinished: 0, spares: r.tieQuestions} : this.bank();
     const screens = [...this.clients].filter((x) => x.role === 'screen' && !x.preview);
     return {
       kind: 'host',
@@ -1383,7 +1391,7 @@ export class Hub {
       show: { id: this.showId, name: store.listShows(this.d).find((x) => x.id === this.showId)?.name ?? 'Show' },
       teams,
       devices,
-      questions: s.qs.map((q, idx) => ({ idx, id: q.id, round: q.round, kind: q.kind, text: q.text, answer: q.answer, ms: q.media?.ms ?? 0, outcome: s.history[q.id]?.outcome ?? null, team: s.history[q.id]?.team ?? null })),
+      questions: s.qs.map((q, idx) => ({ idx, id: q.id, round: q.round, section: q.format ? r?.rounds[q.round - 1]?.name : undefined, kind: q.kind, text: q.text, answer: q.answer, ms: q.media?.ms ?? 0, outcome: s.history[q.id]?.outcome ?? null, team: s.history[q.id]?.team ?? null })),
       unfinished: bank.unfinished,
       cur,
       next: nextIndex(s),
@@ -1404,7 +1412,7 @@ export class Hub {
       muted: this.muted,
       screens: screens.length,
       files: { stored: Math.min(files.length, Math.max(0, ...screens.map((x) => x.stored))), total: files.length },
-      rules: { correct: r?.correct ?? 1, wrong: r?.wrong ?? 1, rebound: r?.rebound ?? true, answerSec: r?.answerSec ?? 5, suddenDeath: r?.suddenDeath ?? true },
+      rules: { correct: award(s), wrong: r?.wrong ?? 1, rebound: r?.rebound ?? true, answerSec: r?.answerSec ?? 5, suddenDeath: r?.suddenDeath ?? true },
       round: this.introRound(),
       stats: this.stats(),
       played: Object.keys(s.history).length,
@@ -1480,7 +1488,7 @@ export class Hub {
       questionKind: c ? (c.q.kind satisfies Kind) : null,
       cooldownMs: s.rules?.cooldownMs ?? 500,
       wrongPoints: s.rules?.wrong ?? 1,
-      correctPoints: s.rules?.correct ?? 1,
+      correctPoints: award(s),
       teamsCount: teams.length,
       testActive: this.test.active,
       testAt: this.test.startedAt,
