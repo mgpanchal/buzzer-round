@@ -7,6 +7,7 @@ name: Check and deploy
 
 on:
   push:
+    paths-ignore: ['**.md']
   pull_request:
   workflow_dispatch:
 
