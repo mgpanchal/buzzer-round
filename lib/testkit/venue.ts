@@ -39,8 +39,10 @@ class FakeSocket extends EventEmitter {
     this.readyState = 3;
     setTimeout(() => this.emit('close'), 0);
   }
+  /** The server gave up on a link that went quiet: the real page notices and connects again by itself. */
   terminate() {
     this.close();
+    this.dev.dropped(this);
   }
 }
 
@@ -56,13 +58,22 @@ export class Device {
   private lastUp = 0;
   private lastDown = 0;
   private pinger: ReturnType<typeof setInterval> | null = null;
+  private redial: ReturnType<typeof setTimeout> | null = null;
   onView?: (v: PhoneView | ScreenView | HostView, d: Device) => void;
   /** a network blip: nothing gets through until this true time */
   blipUntil = 0;
   /** the page is on screen (a hidden page says so once, then goes quiet, like a real one) */
   visible = true;
-  /** the page is frozen: the connection looks open, but nothing on it runs */
-  frozen = false;
+  /** the page is frozen: the connection looks open, but nothing on it runs. What arrives meanwhile waits for it. */
+  private asleep = false;
+  private inbox: ServerMsg[] = [];
+  get frozen() {
+    return this.asleep;
+  }
+  set frozen(on: boolean) {
+    this.asleep = on;
+    if (!on) for (const m of this.inbox.splice(0)) this.receive(m);
+  }
   /** projector only: the clip or picture is loaded */
   media: 'none' | 'loading' | 'ready' | 'error' = 'ready';
   /** projector only: Start was clicked */
@@ -133,16 +144,31 @@ export class Device {
     const l = this.lights();
     const est = this.est();
     if (this.frozen || !this.visible || !l || est < l.armAt || est >= l.endsAt + 250) return null;
-    this.up({ t: 'buzz', at: est, id: `${this.team}:${l.armAt}` }, delay);
+    this.up({ t: 'buzz', at: est, id: `${this.team}:${l.armAt}`, arm: l.armAt }, delay);
     return est;
   }
 
+  /** The page redials once a second, as soon as it runs again and the network lets it. */
+  dropped(sock: FakeSocket) {
+    if (this.sock !== sock) return;
+    this.disconnect();
+    const redial = () => {
+      if (this.sock) return;
+      if (this.frozen || !this.visible || this.blipUntil > Date.now()) this.redial = setTimeout(redial, 1000);
+      else this.connect();
+    };
+    this.redial = setTimeout(redial, 800);
+  }
+
   disconnect() {
+    if (this.redial) clearTimeout(this.redial);
+    this.redial = null;
     if (this.pinger) clearInterval(this.pinger);
     this.pinger = null;
     if (this.reporter) clearInterval(this.reporter);
     this.reporter = null;
     this.offer = null;
+    this.inbox = [];
     if (this.sock && this.sock.readyState === 1) {
       this.sock.readyState = 3;
       this.sock.emit('close');
@@ -197,7 +223,7 @@ export class Device {
   }
 
   private receive(m: ServerMsg) {
-    if (this.frozen) return;
+    if (this.frozen) return void this.inbox.push(m);
     this.received.push(m);
     if (m.t === 'arm' && this.visible) {
       this.offer = m;

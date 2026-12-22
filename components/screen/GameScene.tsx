@@ -126,10 +126,12 @@ function Answer({ v, g }: { v: ScreenView; g: GameView }) {
 
 /** Before Go, and while the clock is stopped: the question lies face down. */
 function Covered({ v, g }: { v: ScreenView; g: GameView }) {
-  const held = g.heldBy.map((h) => (h === 'screen' ? 'the projector' : `${v.teams.find((t) => t.id === h)?.name ?? h}’s buzzer`));
   const playing = v.teams.filter((t) => !t.locked);
   const loaded = playing.filter((t) => t.ready).length;
   const all = loaded === playing.length;
+  // The show does not wait for a phone that is off. The team reads here that it is theirs to wake up.
+  const off = playing.filter((t) => t.away && !t.pressed).map((t) => t.name);
+  const wake = off.length > 2 ? `${off.length} teams, wake your phones` : off.length ? `${off.join(' and ')}, wake your phone${off.length > 1 ? 's' : ''}` : '';
   const lit = g.starting || (g.phase === 'live' && !g.paused);
   return (
     <Frame cut>
@@ -137,8 +139,8 @@ function Covered({ v, g }: { v: ScreenView; g: GameView }) {
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 34 }}>
         <div style={{ minHeight: 112, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 14 }}>
           <div style={{ fontWeight: 800, fontSize: 50, lineHeight: 1, letterSpacing: '.06em' }}>{lit ? 'STARTING…' : g.paused ? 'CLOCK STOPPED' : 'GET READY…'}</div>
-          <div className="num" style={{ fontWeight: 700, fontSize: 26, lineHeight: 1.2, color: (g.paused ? !held.length : all) ? '#3ddc84' : '#ffc940' }}>
-            {g.paused && !lit ? (held.length ? `Waiting for ${held.join(' and ')}` : 'We carry on in a moment') : all ? `✓ All ${loaded} buzzers loaded` : `${loaded} of ${playing.length} buzzers loaded`}
+          <div className="num" style={{ fontWeight: 700, fontSize: 26, lineHeight: 1.2, color: all ? '#3ddc84' : '#ffc940' }}>
+            {g.paused && !lit ? `We carry on in a moment${wake && ` · ${wake}`}` : all ? `✓ All ${loaded} buzzers loaded` : `${loaded} of ${playing.length} buzzers loaded${wake && ` · ${wake}`}`}
           </div>
         </div>
         {g.instruction ? (

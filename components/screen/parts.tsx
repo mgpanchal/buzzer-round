@@ -128,14 +128,14 @@ export function Live({ text, dim, calm }: { text: string; dim?: boolean; calm?: 
 }
 
 function stateOf(t: TeamView, g: GameView | null | undefined, armed: boolean): [string, boolean] {
-  if (!g) return [t.online ? 'Ready' : 'No phone', false];
+  if (!g) return [t.away ? 'Phone off' : 'Ready', false];
   if (g.wrongBy.includes(t.id)) return ['Wrong', false];
   if (g.phase === 'revealed' && g.solvedBy === t.id) return ['✓ Got it', true];
   if (t.locked) return ['Out', false];
   if (g.phase === 'live' && g.pressed.includes(t.id)) return ['✓ Pressed', true];
-  if (g.phase === 'ready' || g.paused) return t.ready ? ['✓ Loaded', true] : [t.online ? 'Loading…' : 'No phone', false];
-  if (g.phase === 'live' && armed) return ['Press now', false];
-  return [t.online ? 'Ready' : 'No phone', false];
+  if (g.phase === 'ready' || g.paused) return t.ready ? ['✓ Loaded', true] : [t.away ? 'Phone off' : 'Loading…', false];
+  if (t.away) return ['Phone off', false];
+  return [g.phase === 'live' && armed ? 'Press now' : 'Ready', false];
 }
 
 export function Strip({ teams, g, armed = false }: { teams: TeamView[]; g?: GameView | null; armed?: boolean }) {
@@ -145,7 +145,8 @@ export function Strip({ teams, g, armed = false }: { teams: TeamView[]; g?: Game
         const got = g?.phase === 'revealed' && g.solvedBy === t.id;
         const out = t.locked && !got;
         const [text, good] = stateOf(t, g, armed);
-        const warn = !out && !t.ready && (g?.phase === 'ready' || g?.phase === 'live');
+        // A phone that is off: an amber warning on its own team card, and the show goes on.
+        const warn = !out && t.away && !t.pressed && (g?.phase === 'ready' || g?.phase === 'live');
         const lit = !warn && !!g && !out && (good || (g.phase === 'live' && armed && !g.paused));
         return (
           <div key={t.id} className="team" style={{ ['--tc' as string]: out ? '#4a4466' : t.color, opacity: out ? 0.6 : 1, outline: warn ? '4px solid #ffc940' : undefined }}>

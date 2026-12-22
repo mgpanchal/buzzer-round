@@ -65,7 +65,10 @@ export function SetupTab({ v, run, openProj }: { v: HostView; run: Run; openProj
             </tbody>
           </table>
         </div>
-        <p style={{ fontSize: 15, color: 'var(--mute)' }}>A team without a phone can still play: press Shift and 1 to 4 when they shout, and the buzz counts for them.</p>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+          <p style={{ flex: '1 1 320px', fontSize: 15, color: 'var(--mute)' }}>A phone that drops out never stops the show. A team without a phone can still play: press Shift and 1 to 4 when they shout, and the buzz counts for them.</p>
+          <button type="button" className="btn danger" disabled={!v.devices.some((d) => d.paired)} onClick={() => { if (confirm('Reset all phones? Every team scans its QR code again. Scores and questions stay as they are.')) run({ k: 'resetPhones' }); }}>Reset all phones</button>
+        </div>
         <div className="card" style={{ padding: '18px 20px' }}>
           <h2 className="h2" style={{ marginBottom: 12 }}>Sound on the projector</h2>
           <div style={{ display: 'flex', gap: '18px 30px', flexWrap: 'wrap', alignItems: 'center' }}>
