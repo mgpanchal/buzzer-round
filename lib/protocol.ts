@@ -52,6 +52,8 @@ export const CommandSchema = z.discriminatedUnion('k', [
   z.object({ k: z.literal('testStart') }),
   z.object({ k: z.literal('testStop') }),
   z.object({ k: z.literal('replacePhone'), team: Team }),
+  /** Every phone is freed, for a fresh pairing. Scores and questions stay. */
+  z.object({ k: z.literal('resetPhones') }),
   /** Connect buzzers, one team at a time: whose QR code is on the projector (null = the summary of all teams). */
   z.object({ k: z.literal('pairStep'), team: Team.nullable() }),
   z.object({ k: z.literal('volume'), value: z.number().int().min(0).max(100), clips: z.number().int().min(0).max(100), muted: z.boolean() }),
@@ -72,7 +74,8 @@ export const ClientMsgSchema = z.discriminatedUnion('t', [
     stored: z.number().int().min(0).max(5000).optional() }),
   /** "I have the start time": answers the server's `arm`. The question waits for every phone's answer. */
   z.object({ t: z.literal('armed'), id: z.string().max(40) }),
-  z.object({ t: z.literal('buzz'), at: z.number(), id: z.string().max(40) }),
+  /** arm: the lights this press answers, so a press stuck in the network never counts for a later question. */
+  z.object({ t: z.literal('buzz'), at: z.number(), id: z.string().max(40), arm: z.number().optional() }),
   z.object({ t: z.literal('test'), at: z.number() }),
   z.object({ t: z.literal('pair'), code: z.string().max(20), device: z.string().regex(/^[\w-]{8,64}$/), info: z.string().max(200) }),
   z.object({ t: z.literal('cmd'), id: z.string().max(40), cmd: CommandSchema }),
@@ -101,6 +104,8 @@ export interface TeamView {
   pressed: boolean;
   /** This team's buzzer is loaded for the name: page on screen, button drawn, clock synced. */
   ready: boolean;
+  /** Its phone is off right now: locked, page closed or hidden, or no connection. The show goes on without it. */
+  away: boolean;
 }
 
 /** The clip or picture on air, for the projector and the host. `at`/`pos` as in ClipState (server time). */
@@ -324,18 +329,29 @@ export interface HostView {
   stats: Stats;
   played: number;
   total: number;
-  /** The load check: Go stays locked until every team's buzzer and the projector are ready. */
+  /** The load check: who is ready now, and what the start button really waits for (see `holding`). */
   ready: {
-    teams: { team: string; ok: boolean; why: ReadyWhy | null; tested: boolean }[];
+    /** hold: Go waits for this team (it never connected a phone, or its page is loading this question right now). */
+    teams: { team: string; ok: boolean; why: ReadyWhy | null; tested: boolean; hold: boolean }[];
     screen: { ok: boolean; why: ReadyWhy | null };
+    /** Everything is loaded. For showing only: a missing phone does not lock anything. */
     all: boolean;
     /** Before the first question every buzzer must have passed a real press (Test all buzzers). */
     needsTest: boolean;
   };
   /** Waiting for every phone to confirm the start time. */
-  starting: { kind: 'go' | 'resume' | 'clue' | 'again'; confirmed: string[]; waiting: string[] } | null;
-  /** The start was called off: these phones did not confirm. */
-  startFailed: { kind: 'go' | 'resume' | 'clue' | 'again'; teams: string[] } | null;
+  starting: { kind: StartKind; confirmed: string[]; waiting: string[] } | null;
+}
+
+export type StartKind = 'go' | 'resume' | 'clue' | 'again';
+
+/**
+ * What a start waits for: team ids, and 'screen' for the projector. THE OWNER'S RULE: once a team's phone has
+ * connected, keeping it on is the player's job. A phone that locks, closes the page or loses the Wi-Fi never
+ * stops or delays the show; it lights up again by itself when it is back.
+ */
+export function holding(r: HostView['ready'], kind: StartKind): string[] {
+  return [...(kind === 'go' ? r.teams.filter((t) => t.hold).map((t) => t.team) : []), ...(r.screen.ok ? [] : ['screen'])];
 }
 
 export type PhoneMode = 'waiting' | 'live' | 'pressed' | 'first' | 'late' | 'locked' | 'judged' | 'closed' | 'revealed' | 'paused' | 'result' | 'test';

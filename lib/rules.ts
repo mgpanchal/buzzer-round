@@ -23,7 +23,7 @@ export interface Rules {
   othersSec: number;
   /** Time given when the host opens the buzzers again (after a clue, or when everyone on the list was wrong). */
   againSec: number;
-  /** A playing team's phone (or the projector) drops during a question: stop the clock and the clip. */
+  /** The projector goes dark during a question: stop the clock and the clip. A phone never stops the show. */
   autoPause: boolean;
   /** Replays of a clip, unless the question says otherwise. */
   replays: number;

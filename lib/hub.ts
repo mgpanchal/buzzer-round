@@ -11,8 +11,8 @@ import {
 import { now as clockNow } from './clock';
 import { ALLOW, allowance, creditPress, finalAt, rank } from './game/referee';
 import {
-  ClientMsgSchema, type Command, type DeviceView, type GameView, type HostView, type LogItem, type PhoneView,
-  type ReadyWhy, type RoundInfo, type ScreenView, type MediaView, type ServerMsg, type SoundCue, type Stats, type TeamView,
+  ClientMsgSchema, holding, type Command, type DeviceView, type GameView, type HostView, type LogItem, type PhoneView,
+  type ReadyWhy, type RoundInfo, type ScreenView, type MediaView, type ServerMsg, type SoundCue, type StartKind, type Stats, type TeamView,
 } from './protocol';
 import { KIND_NOUN, type Kind } from './questions';
 import type { Rules } from './rules';
@@ -26,23 +26,33 @@ import * as store from './store';
 /**
  * BUZZERS FIRST, THE QUESTION LAST. A question starts in two steps:
  *  1. The load check: every phone (and the projector) reports once a second, from a drawn frame, that this
- *     question's button is on its screen and its clock is synced. Go is refused until all of them are ready.
- *  2. The confirmed start: Go sends every phone the start time; each answers. Only when ALL have answered does
- *     the GO event exist, and only that event sends the question to the projector. If an answer is missing, the
- *     start is offered again with a new time, for up to 6 s; then it is called off and the host decides.
- * So the question can never appear before every playing team's buzzer is loaded and knows the start.
+ *     question's button is on its screen and its clock is synced. Go gives phones that are loading a moment.
+ *  2. The confirmed start: Go sends every phone the start time; each answers. Only when all phones that are
+ *     there have answered does the GO event exist, and only that event sends the question to the projector.
+ * So the question never appears before the buzzers of the phones that are there are loaded and know the start.
+ *
+ * And the show never waits for a phone that is not there. Once a team has connected its phone, keeping it on is
+ * the player's job (the owner's rule): a phone that locks, closes the page or loses the Wi-Fi does not stop the
+ * clock, does not lock Go, Carry on, Show clue or Open again, and does not call a start off. It lights up again
+ * by itself when it is back, also in the middle of a question.
  */
 const ARM_MIN = 600;
 const ARM_MAX = 4000;
 const ARM_UNKNOWN_RTT = 700;
-const START_GIVE_UP_MS = 6000;
+/** A phone that is there but has not confirmed the start gets new offers for this long; then we go without it. */
+const START_WAIT_MS = 2500;
+/** After a question is loaded, Go waits at most this long for phones that are still drawing it. */
+const LOAD_WAIT_MS = 4000;
 /** A phone that has not reported for this long is not ready, even if its connection still looks open. */
 const READY_TTL = 3500;
 const SLOW_RTT = 2000;
 const CLOCK_MAX_ERR = 1000;
-/** How long a phone or the projector may be gone during a question before the clock stops by itself. */
-const DROP_GRACE = 1500;
+/** How long the projector may be gone during a question before the clock stops by itself (nobody can see it). */
 const DROP_GRACE_SCREEN = 3000;
+/** The phone is not there: the player has to bring it back. Anything else is a phone that is loading or slow. */
+const AWAY = new Set<ReadyWhy | null>(['offline', 'no-phone', 'hidden', 'silent']);
+/** A press claimed this long before the lights belongs to earlier lights (more than any clock error). */
+const STALE_PRESS = 500;
 /** A clip that plays before the buzzers open starts this long after Go, so the projector is never late. */
 const CLIP_LEAD = 700;
 const UNDOABLE = new Set<GameEvent['type']>([
@@ -78,7 +88,7 @@ interface Client {
 
 interface Start {
   id: string;
-  kind: 'go' | 'resume' | 'clue' | 'again';
+  kind: StartKind;
   teams: string[];
   confirmed: Set<string>;
   screen: boolean;
@@ -99,10 +109,11 @@ export class Hub {
   private clients = new Set<Client>();
   /** The start being confirmed by the phones, and the last one that was called off. */
   private start_: Start | null = null;
-  private startFailed: HostView['startFailed'] = null;
+  /** Which question is loaded, and since when. */
+  private loaded = { id: '', at: 0 };
   /** Phones that proved a finger press works (a passed test or a real buzz), by team. */
   private proved = new Map<string, string>();
-  private goneSince = new Map<string, number>();
+  private darkSince: number | null = null;
   private watcher: ReturnType<typeof setInterval> | null = null;
   private readySig = '';
   /** Connect buzzers: whose QR code is on the projector. */
@@ -166,8 +177,7 @@ export class Hub {
 
   private clearLive() {
     this.cancelStart();
-    this.startFailed = null;
-    this.goneSince.clear();
+    this.darkSince = null;
     if (this.deadlineTimer) clearTimeout(this.deadlineTimer);
     if (this.clipTimer) clearTimeout(this.clipTimer);
     this.deadlineTimer = this.clipTimer = null;
@@ -221,8 +231,8 @@ export class Hub {
     const c = this.state.cur;
     if (!c || c.phase !== 'ready' || !c.clip || c.clip.at === null || clipPlaying(c, clockNow())) return;
     this.dispatch({ type: 'CLIP', do: 'stop', startAt: 0 }, { keepRedo: true });
-    // If a phone dropped while the clip played, the host sees who, and opens the buzzers when it is back.
-    this.beginStart('go');
+    // The host has already said Go: only a dark projector makes the buzzers wait for the host now, never a phone.
+    this.beginStart('go', this.screenWhy() === null);
   }
 
   /** When no press still on its way could change the list: see finalAt in lib/game/referee.ts. */
@@ -311,19 +321,24 @@ export class Hub {
   private readiness(): HostView['ready'] {
     const now = clockNow();
     const c = this.state.cur;
+    const first = Object.keys(this.state.history).length === 0;
+    if (this.loaded.id !== this.loadId()) this.loaded = { id: this.loadId(), at: now };
+    const fresh = now - this.loaded.at < LOAD_WAIT_MS;
     const teams = this.state.teams
       .filter((t) => !c?.locked.includes(t.id))
       .map((t) => {
         const why = this.phoneWhy(t.id, now);
         const dev = this.phoneClient(t.id)?.device;
-        return { team: t.id, ok: why === null, why, tested: !!dev && this.proved.get(t.id) === dev };
+        // Before the first question every team connects a phone once. After that Go waits only for a phone that
+        // is drawing the new question at this moment, and not for long.
+        const hold = why === 'no-phone' ? first : (why === 'loading' || why === 'clock') && fresh;
+        return { team: t.id, ok: why === null, why, tested: !!dev && this.proved.get(t.id) === dev, hold };
       });
     const sw = this.screenWhy(now);
-    const first = Object.keys(this.state.history).length === 0;
     return { teams, screen: { ok: sw === null, why: sw }, all: sw === null && teams.every((t) => t.ok), needsTest: first && teams.some((t) => t.ok && !t.tested) };
   }
 
-  /** Twice a second: tell the host and the projector when readiness changes, and stop the clock if a phone drops. */
+  /** Twice a second: tell the host and the projector when readiness changes, and stop the clock if the projector goes dark. */
   private watch() {
     const r = this.readiness();
     const sig = JSON.stringify(r);
@@ -333,44 +348,38 @@ export class Hub {
     }
     const c = this.state.cur;
     const now = clockNow();
-    if (!c || c.phase !== 'live' || c.paused || c.armAt === null || now < c.armAt || this.state.rules?.autoPause === false) return this.goneSince.clear();
-    const dropped: string[] = [];
-    const check = (id: string, why: ReadyWhy | null, grace: number) => {
-      if (why !== 'offline' && why !== 'no-phone' && why !== 'hidden' && why !== 'silent') return void this.goneSince.delete(id);
-      const since = this.goneSince.get(id) ?? now;
-      this.goneSince.set(id, since);
-      if (why === 'silent' || now - since >= grace) dropped.push(id);
-    };
-    // A team that has already pressed does not need its phone any more for this question.
-    for (const t of c.needs ?? []) if (!c.locked.includes(t) && !c.buzzes.some((b) => b.team === t)) check(t, this.phoneWhy(t, now), DROP_GRACE);
-    if (c.needsScreen) check('screen', this.screenWhy(now), DROP_GRACE_SCREEN);
-    if (!dropped.length) return;
-    this.goneSince.clear();
+    // Only the projector can stop the clock: without it nobody sees the question. A phone never does.
+    const dark = c?.phase === 'live' && !c.paused && c.armAt !== null && now >= c.armAt && this.state.rules?.autoPause !== false && !!c.needsScreen && AWAY.has(this.screenWhy(now));
+    if (!dark) return void (this.darkSince = null);
+    this.darkSince ??= now;
+    if (now - this.darkSince < DROP_GRACE_SCREEN) return;
+    this.darkSince = null;
     this.setCue('timeup');
-    this.dispatch({ type: 'PAUSE', by: dropped });
+    this.dispatch({ type: 'PAUSE', by: ['screen'] });
   }
 
   /* ================================================================ confirmed start */
 
   /** Go, Resume and Show clue (when it reopens the buzzers) all light the buttons the same, confirmed way. */
-  private beginStart(kind: Start['kind'], force = false): string | null {
-    if (this.start_) return 'Starting: waiting for every phone to confirm.';
+  private beginStart(kind: StartKind, force = false): string | null {
+    if (this.start_) return 'Starting: waiting for the phones to confirm.';
+    const bad = force ? null : this.notYet(kind);
+    if (bad) return bad;
     const r = this.readiness();
-    if (!force) {
-      const bad = this.notReady(r);
-      if (bad.length) return `Not ready yet: ${bad.join(', ')}.`;
-      if ((kind === 'go') && r.needsTest) return 'Press Test all buzzers first, so every team proves its button works.';
-    }
-    this.startFailed = null;
     this.offerStart({ kind, teams: r.teams.filter((t) => t.ok).map((t) => t.team), screen: r.screen.ok, since: clockNow() });
     return null;
   }
 
-  private notReady(r: HostView['ready']): string[] {
+  /** Why this start has to wait, in words for the host; null when it can go. A phone that dropped out is never a reason. */
+  private notYet(kind: StartKind): string | null {
+    const r = this.readiness();
     const rows = store.listTeams(this.d);
-    const bad = r.teams.filter((t) => !t.ok).map((t) => rows.find((x) => x.id === t.team)?.name ?? t.team);
-    if (!r.screen.ok) bad.push(r.screen.why === 'media-loading' ? 'the projector (the file is still loading)' : r.screen.why === 'media-error' ? 'the projector (it cannot play this file)' : 'the projector');
-    return bad;
+    const bad = holding(r, kind).map((id) =>
+      id !== 'screen' ? (rows.find((x) => x.id === id)?.name ?? id)
+        : r.screen.why === 'media-loading' ? 'the projector (the file is still loading)'
+        : r.screen.why === 'media-error' ? 'the projector (it cannot play this file)' : 'the projector');
+    if (bad.length) return `Not ready yet: ${bad.join(', ')}.`;
+    return kind === 'go' && r.needsTest ? 'Press Test all buzzers first, so every team proves its button works.' : null;
   }
 
   private replaysLeft(): number {
@@ -407,13 +416,13 @@ export class Hub {
     else this.broadcastHosts();
   }
 
-  /** Every phone has the start time: now, and only now, the question goes out. */
+  /** The phones that are there have the start time: now, and only now, the question goes out. */
   private commitStart() {
     const st = this.start_;
     if (!st) return;
     clearTimeout(st.timer);
     this.start_ = null;
-    const with_ = { armAt: st.armAt, needs: st.teams, screen: st.screen };
+    const with_ = { armAt: st.armAt, needs: st.teams.filter((t) => st.confirmed.has(t)), screen: st.screen };
     this.setCue('go');
     if (st.kind === 'go') this.dispatch({ type: 'GO', ...with_ });
     else if (st.kind === 'resume') this.dispatch({ type: 'RESUME', ...with_ });
@@ -424,14 +433,14 @@ export class Hub {
     return (this.state.rules?.againSec ?? 30) * 1000;
   }
 
+  /** Some phone has not confirmed in time. One that is there gets another offer; one that is gone is not waited for. */
   private onStartDeadline() {
     const st = this.start_;
     if (!st) return;
-    this.start_ = null;
-    if (clockNow() - st.since < START_GIVE_UP_MS) return this.offerStart(st);
-    this.disarm();
-    this.startFailed = { kind: st.kind, teams: st.teams.filter((t) => !st.confirmed.has(t)) };
-    this.broadcast();
+    const now = clockNow();
+    const here = st.teams.filter((t) => st.confirmed.has(t) || !AWAY.has(this.phoneWhy(t, now)));
+    if (here.some((t) => !st.confirmed.has(t)) && now - st.since < START_WAIT_MS) return this.offerStart({ ...st, teams: here });
+    this.commitStart();
   }
 
   private disarm() {
@@ -447,7 +456,7 @@ export class Hub {
 
   /* ================================================================ buzzes */
 
-  private handleBuzz(cl: Client, claimed: number, id: string) {
+  private handleBuzz(cl: Client, claimed: number, id: string, arm?: number) {
     const team = cl.team!;
     const now = clockNow();
     const c = this.state.cur;
@@ -457,6 +466,9 @@ export class Hub {
     if (c.phase !== 'live' || c.armAt === null) return ack(false, c.phase === 'ready' ? 'Too early' : 'The buzzers had closed');
     if (c.locked.includes(team)) return ack(false, 'Locked for this question');
     if (now < c.armAt - 150) return ack(false, 'Too early');
+    // Left over from an earlier question (or from before a pause): its message was stuck in the network for seconds.
+    // No phone sends a press made before its button lit, so without `arm` the press time itself gives it away.
+    if (arm !== undefined ? arm !== c.armAt : claimed < c.armAt - STALE_PRESS) return ack(false, 'That press was for an earlier question');
     const A = this.allowanceFor(cl);
     const pressAt = creditPress(claimed, now, c.armAt, A);
     // A press made just before the clock stopped, and still on its way then, counts.
@@ -492,9 +504,8 @@ export class Hub {
     const c = s.cur;
     const now = clockNow();
     // Anything that changes the question calls a start that is still being confirmed off.
-    if (['load', 'next', 'undo', 'redo', 'undoTo', 'end', 'tiebreak', 'swap', 'testStart', 'reveal', 'pairStep', 'replacePhone'].includes(cmd.k)) {
+    if (['load', 'next', 'undo', 'redo', 'undoTo', 'end', 'tiebreak', 'swap', 'testStart', 'reveal', 'pairStep', 'replacePhone', 'resetPhones'].includes(cmd.k)) {
       this.cancelStart();
-      this.startFailed = null;
     }
     switch (cmd.k) {
       case 'load':
@@ -520,10 +531,8 @@ export class Hub {
         this.stopTest();
         if (c.q.buzzFrom === 'end' && c.clip && !c.clip.plays) {
           // Listen first: the same load check as any start, then the clip; the buzzers open when it ends.
-          const r = this.readiness();
-          if (!cmd.force && !r.all) return `Not ready yet: ${this.notReady(r).join(', ')}.`;
-          if (!cmd.force && r.needsTest) return 'Press Test all buzzers first, so every team proves its button works.';
-          this.startFailed = null;
+          const bad = cmd.force ? null : this.notYet('go');
+          if (bad) return bad;
           this.dispatch({ type: 'PLAY', startAt: now + CLIP_LEAD });
           return null;
         }
@@ -704,6 +713,19 @@ export class Hub {
         for (const x of this.clients) if (x.role === 'phone' && x.team === cmd.team) this.kick(x, { t: 'replaced' });
         store.audit(this.d, 'host', `Freed the buzzer slot of ${cmd.team}`);
         this.broadcast();
+        return null;
+      case 'resetPhones':
+        for (const t of store.listTeams(this.d)) store.openPairing(this.d, t.id);
+        this.stopTest();
+        this.test.results = {};
+        this.proved.clear();
+        this.pairFails.clear();
+        for (const x of [...this.clients]) if (x.role === 'phone') this.kick(x, { t: 'replaced' });
+        store.audit(this.d, 'host', 'Reset all phones for a new pairing');
+        // The first team's QR code comes up at once, unless a question is on air: then the show goes on.
+        this.pairTeam = this.firstToPair();
+        if (s.program !== 'pairing' && (!c || c.phase === 'ready' || c.phase === 'revealed') && !s.ended) this.dispatch({ type: 'SCENE', scene: 'pairing' });
+        else this.broadcast();
         return null;
       case 'volume':
         this.volume = cmd.value;
@@ -1026,7 +1048,7 @@ export class Hub {
         if (cl.role === 'phone') this.onArmed(cl, m.id);
         return;
       case 'buzz':
-        if (cl.role === 'phone') this.handleBuzz(cl, m.at, m.id);
+        if (cl.role === 'phone') this.handleBuzz(cl, m.at, m.id, m.arm);
         return;
       case 'test':
         if (cl.role === 'phone' && this.test.active && this.test.startedAt !== null && this.test.results[cl.team!] === undefined) {
@@ -1142,12 +1164,13 @@ export class Hub {
     const now = clockNow();
     return rows.map((r) => {
       const sc = this.state.teams.find((t) => t.id === r.id);
+      const why = this.phoneWhy(r.id, now);
       return {
         id: r.id, name: r.name, color: r.color, ink: r.ink, sound: r.sound,
         score: sc?.score ?? 0, solved: sc?.solved ?? 0, wrong: sc?.wrong ?? 0, place: places.get(r.id) ?? 1,
         streak: sc?.streak ?? 0, best: sc?.best ?? null,
         online: !!this.phoneClient(r.id), locked: !!c?.locked.includes(r.id), pressed: pressed.has(r.id),
-        ready: this.phoneWhy(r.id, now) === null,
+        ready: why === null, away: AWAY.has(why),
       };
     });
   }
@@ -1420,7 +1443,6 @@ export class Hub {
       total: s.qs.length,
       ready: this.readiness(),
       starting: this.start_ ? { kind: this.start_.kind, confirmed: [...this.start_.confirmed], waiting: this.start_.teams.filter((t) => !this.start_!.confirmed.has(t)) } : null,
-      startFailed: this.startFailed,
     };
   }
 

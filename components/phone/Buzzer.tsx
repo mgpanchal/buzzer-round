@@ -249,7 +249,9 @@ function Live({ token, onLost }: { token: string; onLost: () => void }) {
   const [early, setEarly] = useState(0);
   const [testSentFor, setTestSentFor] = useState<number | null>(null);
   const [cooldownUntil, setCooldownUntil] = useState(0);
-  useWakeLock(true);
+  // Keeping the phone on is the player's job, so the page does all it can, and says so when it cannot.
+  const awake = useWakeLock(true);
+  const [touched, setTouched] = useState(false);
   // Re-render exactly when the lights come on and when the clock runs out (local times), not at the next tick.
   const tick = useTick(50, [view?.armAt != null ? view.armAt - offset : null, view?.endsAt != null ? view.endsAt - offset : null, view?.testAt != null ? view.testAt - offset : null]);
 
@@ -291,7 +293,7 @@ function Live({ token, onLost }: { token: string; onLost: () => void }) {
     // A press just past our own idea of the deadline still goes: the server's clock is the official one.
     if ((v.endsAt !== null && t >= v.endsAt + 250) || pressedKey === key || local < cooldownUntil) return;
     const id = `${key}:${Math.random().toString(36).slice(2, 7)}`;
-    if (!send({ t: 'buzz', at: t, id })) {
+    if (!send({ t: 'buzz', at: t, id, arm: v.armAt })) {
       setNotice({ text: 'No connection right now. Tap again.', at: local });
       vibrate([40, 60, 40]);
       return;
@@ -497,13 +499,13 @@ function Live({ token, onLost }: { token: string; onLost: () => void }) {
         <>
           <div style={{ fontWeight: 800, fontSize: 22, lineHeight: 1.3, color: ready && v.no ? '#3ddc84' : undefined }}>{!v.no ? 'Waiting for the show to start…' : ready ? 'Buzzer loaded' : 'Loading your buzzer…'}</div>
           {bigButton('Wait', false)}
-          <div style={{ fontWeight: 500, fontSize: 16, lineHeight: 1.45, color: '#bdb2e0' }}>Your buzzer lights up at the same moment as everyone else’s.</div>
+          <div style={{ fontWeight: 500, fontSize: 16, lineHeight: 1.45, color: awake ? '#bdb2e0' : '#ffc940' }}>{awake ? 'Your buzzer lights up at the same moment as everyone else’s.' : touched ? 'Keep this screen on. If it locks, your team cannot buzz.' : 'Tap anywhere once, so this screen stays on.'}</div>
         </>
       );
   }
 
   return (
-    <main style={{ minHeight: '100dvh', display: 'flex', flexDirection: 'column', padding: '14px 20px 22px', color: fg, background: bg, fontFamily: 'var(--d)', userSelect: 'none', WebkitUserSelect: 'none', overflow: 'hidden' }}>
+    <main onPointerUp={() => setTouched(true)} style={{ minHeight: '100dvh', display: 'flex', flexDirection: 'column', padding: '14px 20px 22px', color: fg, background: bg, fontFamily: 'var(--d)', userSelect: 'none', WebkitUserSelect: 'none', overflow: 'hidden' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, height: 48 }}>
         <img src={logo(t.id)} alt="" style={{ width: 34, height: 40, objectFit: 'contain' }} />
         <div style={{ fontWeight: 800, fontSize: 17, lineHeight: 1.1, letterSpacing: '.04em', textTransform: 'uppercase' }}>{t.name}</div>

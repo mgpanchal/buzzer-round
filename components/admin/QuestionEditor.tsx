@@ -36,7 +36,7 @@ function Preview({ q, media, rules, teams, no, total, answer }: { q: QuestionInp
     id: media.id, kind: media.kind, url: mediaUrl(media.id), ms, startMs: q.opts.startMs ?? 0, gainDb: 0, fade: false, hideBottom: q.opts.hideBottom, reveal: q.opts.reveal, focusX: q.opts.focusX, focusY: q.opts.focusY,
     at: null, pos: ms * 0.4, muted: true, plays: 1, replaysLeft: 1,
   } : null;
-  const tv: TeamView[] = teams.map((t) => ({ id: t.id, name: t.name, color: t.color, ink: t.ink, sound: 1, score: 0, solved: 0, wrong: 0, place: 1, streak: 0, best: null, online: true, locked: false, pressed: false, ready: true }));
+  const tv: TeamView[] = teams.map((t) => ({ id: t.id, name: t.name, color: t.color, ink: t.ink, sound: 1, score: 0, solved: 0, wrong: 0, place: 1, streak: 0, best: null, online: true, locked: false, pressed: false, ready: true, away: false }));
   const g: GameView = {
     phase: answer ? 'revealed' : 'live', paused: false, armAt: 0, endsAt: secs * 800 + 1, remaining: 0, buzzMs: secs * 1000, closing: false, othersMs: 10_000, pressed: [], heldBy: [], starting: false, answerEndsAt: null, answerMs: 5000, clue: null,
     kind: q.kind, text: q.text || 'Your question comes here', answer: answer ? { text: q.answer || 'Your answer comes here', sub: q.sub, fact: q.fact } : null, media: m, listening: false, winner: null, photo: [], outcome: answer ? 'correct' : null, solvedBy: answer ? (tv[0]?.id ?? null) : null, wrongBy: [],

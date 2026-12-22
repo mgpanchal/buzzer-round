@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Icon } from '@/components/icons';
 import { openProjector } from '@/lib/openProjector';
-import type { Command, HostView } from '@/lib/protocol';
+import { holding, type Command, type HostView } from '@/lib/protocol';
 import { useLive, useTick } from '@/lib/useLive';
 import { useWakeLock } from '@/lib/useWakeLock';
 import LiveTab from './LiveTab';
@@ -109,8 +109,8 @@ export default function HostConsole() {
       return v.total ? { label: 'Crown the champions', key: '', cmd: { k: 'end' }, tone: 'gold' } : wait('No questions yet');
     }
     switch (g?.phase) {
-      case 'ready': return g.listening ? wait('Playing first') : v.starting ? wait('Starting') : v.ready.all && !v.ready.needsTest ? { label: v.roundRobin ? 'Open buzzers' : 'Go', key: 'Space', cmd: { k: 'go' }, tone: 'gold' } : wait(v.ready.all ? 'Test the buzzers first' : 'Waiting for buzzers');
-      case 'live': return g.paused ? (v.ready.all && !v.starting ? { label: 'Carry on', key: 'P', cmd: { k: 'resume' }, tone: 'gold' } : wait('Waiting for buzzers')) : g.closing ? { label: 'Show the list', key: '', cmd: { k: 'closeBuzz' }, tone: 'gold' } : wait('Waiting for a buzz');
+      case 'ready': return g.listening ? wait('Playing first') : v.starting ? wait('Starting') : !holding(v.ready, 'go').length && !v.ready.needsTest ? { label: v.roundRobin ? 'Open buzzers' : 'Go', key: 'Space', cmd: { k: 'go' }, tone: 'gold' } : wait(holding(v.ready, 'go').length ? 'Getting ready' : 'Test the buzzers first');
+      case 'live': return g.paused ? (v.ready.screen.ok && !v.starting ? { label: 'Carry on', key: 'P', cmd: { k: 'resume' }, tone: 'gold' } : wait(v.starting ? 'Starting' : 'Waiting for the projector')) : g.closing ? { label: 'Show the list', key: '', cmd: { k: 'closeBuzz' }, tone: 'gold' } : wait('Waiting for a buzz');
       case 'buzzed': return { label: 'Correct', key: 'C', cmd: { k: 'correct' }, tone: 'yes' };
       default: return { label: 'Show the answer', key: 'Space', cmd: { k: 'reveal' }, tone: 'gold' };
     }

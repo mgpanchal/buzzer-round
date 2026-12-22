@@ -78,7 +78,7 @@ describe('clips on the real hub', () => {
     expect(say({ k: 'clip', do: 'play' })).toMatchObject({ ok: false, message: expect.stringContaining('answering') });
   });
 
-  it('everyone who pressed was wrong: open again, confirmed by every phone left, and the clip carries on', () => {
+  it('everyone who pressed was wrong: open again for the teams that are left, and the clip carries on', () => {
     open();
     go(SONG);
     run(4000);
@@ -89,10 +89,8 @@ describe('clips on the real hub', () => {
     const pos = cur().clip!.pos;
     phone('GR').hide();
     run(300);
-    expect(say({ k: 'again' })).toMatchObject({ ok: false, message: expect.stringContaining('Golden Rays') });
+    expect(say({ k: 'again' }).ok).toBe(true); // a hidden phone does not hold it
     phone('GR').show();
-    run(1200);
-    expect(say({ k: 'again' }).ok).toBe(true);
     until(() => cur().phase === 'live' && Date.now() >= cur().armAt!, 6000);
     run(2000);
     expect(Math.abs(clipPos(cur(), Date.now()) - pos - 2000)).toBeLessThan(40);
@@ -165,35 +163,40 @@ describe('clips on the real hub', () => {
     expect(phone('TT').press()).not.toBeNull();
   });
 
-  it('buzzers after the clip: a phone that drops meanwhile is named, and the host opens them when it is back', () => {
+  it('buzzers after the clip: they open by themselves, also when a phone dropped meanwhile', () => {
     open({ buzzFrom: 'end' });
     load(SONG);
     say({ k: 'go' });
     run(5000);
     phone('GR').disconnect();
-    run(12_000);
-    expect(cur().phase).toBe('ready');
+    expect(until(() => cur().phase === 'live', 16_000)).toBe(true);
     expect(host().ready.teams.find((t) => t.team === 'GR')!.ok).toBe(false);
+    expect(cur()).toMatchObject({ paused: false, needs: ['SC', 'TT', 'DD'] });
     phone('GR').connect();
-    expect(until(() => v.hostView().ready.all, 10_000)).toBe(true);
-    expect(say({ k: 'go' }).ok).toBe(true);
-    expect(until(() => cur().phase === 'live', 6000)).toBe(true);
-    expect(cur().clip!.plays).toBe(1);
+    run(2500);
+    expect(phone('GR').press()).not.toBeNull(); // back in time: it buzzes like the others
+    run(500);
+    expect(cur().buzzes.map((b) => b.team)).toEqual(['GR']);
   });
 
-  it('a phone drops during a song: song and clock stop, words are covered; Resume carries both on', () => {
+  it('a phone drops during a song: the song plays on. The projector drops: song and clock stop, Resume carries both on', () => {
     open();
     go(SONG);
-    run(3000);
+    run(1000);
     phone('SC').disconnect();
+    run(3000);
+    expect(cur().paused).toBe(false);
+    expect(clipPlaying(cur(), Date.now())).toBe(true);
+    v.screen.hide();
     until(() => cur().paused, 6000);
     run(300);
     const pos = cur().clip!.pos;
     expect(screen().game).toMatchObject({ paused: true, text: null, media: { at: null } });
     run(20_000);
-    phone('SC').connect();
-    until(() => v.hostView().ready.all, 10_000);
-    say({ k: 'resume' });
+    expect(say({ k: 'resume' })).toMatchObject({ ok: false, message: expect.stringContaining('projector') });
+    v.screen.show();
+    run(1000);
+    expect(say({ k: 'resume' }).ok).toBe(true);
     until(() => !cur().paused && Date.now() >= cur().armAt!, 6000);
     run(1000);
     expect(Math.abs(clipPos(cur(), Date.now()) - pos - 1000)).toBeLessThan(40);

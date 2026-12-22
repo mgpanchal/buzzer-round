@@ -14,7 +14,7 @@ Live at `https://mpanchal.com/buzzer/`. It is its own app, served under `/buzzer
 
 ## How a question plays
 
-1. The host loads a question. Every buzzer phone and the projector must report it loaded before **Go** unlocks.
+1. The host loads a question. **Go** waits a moment for the phones that are loading it, and for the projector. It never waits for a phone that dropped out: keeping the phone on is the player's job, the show goes on, and the buzzer lights up again by itself when the phone is back.
 2. On Go, the question (or clip) and all buzzers light up at the same moment.
 3. Every team may press once. After the first press the others get 10 seconds (Rules: "After the first press, the others get").
 4. The list comes up in true press order (1, 2, 3, 4). The host asks each team in turn: wrong is −1 at once and the next team answers; right is +1, counted when the host shows the answer.

@@ -325,8 +325,8 @@ function Stage({ v, c, run, now, name }: { v: HostView; c: HostCurrent; run: Run
     );
   }
   if (g.phase === 'closed') {
-    const starting = v.starting?.kind === 'again' || v.starting?.kind === 'clue' || v.startFailed?.kind === 'again' || v.startFailed?.kind === 'clue';
-    const kind = v.starting?.kind === 'clue' || v.startFailed?.kind === 'clue' ? 'clue' : 'again';
+    const starting = v.starting?.kind === 'again' || v.starting?.kind === 'clue';
+    const kind = v.starting?.kind === 'clue' ? 'clue' : 'again';
     return (
       <>
         <div>
@@ -334,10 +334,10 @@ function Stage({ v, c, run, now, name }: { v: HostView; c: HostCurrent; run: Run
           <h2 className="disp" style={{ fontSize: 38, lineHeight: 1.05 }}>{g.wrongBy.length >= v.teams.length ? 'All four were wrong' : 'Nobody has it yet'}</h2>
           <p style={{ fontSize: 16, color: '#d9d0f5', marginTop: 4 }}>The answer is still hidden.{teamsLeft.length && teamsLeft.length < v.teams.length ? ` ${teamsLeft.map((t) => t.name).join(' and ')} can still play.` : ''}</p>
         </div>
-        {starting || (teamsLeft.length > 0 && !v.ready.all) ? <LoadCheck v={v} run={run} kind={kind} hotkey={kind === 'clue' ? 'L' : 'O'} label={kind === 'clue' ? 'Show the clue, open the buzzers' : 'Open the buzzers again'} /> : null}
+        {starting || (teamsLeft.length > 0 && !v.ready.screen.ok) ? <LoadCheck v={v} run={run} kind={kind} hotkey={kind === 'clue' ? 'L' : 'O'} label={kind === 'clue' ? 'Show the clue, open the buzzers' : 'Open the buzzers again'} /> : null}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginTop: starting ? 0 : 'auto' }}>
-          {!starting && teamsLeft.length > 0 && v.ready.all && c.clue && !g.clue && <button type="button" {...big('line')} onClick={once(() => run({ k: 'clue' }))}><Top>Show the clue <K>L</K></Top><Sub>Opens the buzzers again</Sub></button>}
-          {!starting && teamsLeft.length > 0 && v.ready.all && <button type="button" {...big('line')} onClick={once(() => run({ k: 'again' }))}><Top>Open again <K>O</K></Top><Sub>{clip ? `The ${noun} carries on` : 'For the teams that are left'}</Sub></button>}
+          {!starting && teamsLeft.length > 0 && v.ready.screen.ok && c.clue && !g.clue && <button type="button" {...big('line')} onClick={once(() => run({ k: 'clue' }))}><Top>Show the clue <K>L</K></Top><Sub>Opens the buzzers again</Sub></button>}
+          {!starting && teamsLeft.length > 0 && v.ready.screen.ok && <button type="button" {...big('line')} onClick={once(() => run({ k: 'again' }))}><Top>Open again <K>O</K></Top><Sub>{clip ? `The ${noun} carries on` : 'For the teams that are left'}</Sub></button>}
           <button type="button" {...big('gold')} onClick={once(() => run({ k: 'reveal' }))}><Top>Show the answer <K>Space</K></Top><Sub>No points for anyone</Sub></button>
         </div>
       </>

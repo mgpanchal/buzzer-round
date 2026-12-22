@@ -1,36 +1,57 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+
+type Sentinel = EventTarget & { release: () => Promise<void> };
+type WakeLock = { request: (t: 'screen') => Promise<Sentinel> };
 
 /**
- * Keeps the laptop screen on (and so the Wi-Fi awake) while the host panel or projector is open. Without it,
- * Windows dims and sleeps after a few idle minutes, and the next click finds no connection.
- * Browsers drop the lock when the tab is hidden, so it is taken again when the page is shown.
+ * Keeps the screen on (and so the Wi-Fi awake) while the host panel, the projector or a buzzer is open. Returns
+ * true while the browser really holds the screen on.
+ *
+ * An iPhone refuses this until the player has touched the page, so asking once when the page opens is not
+ * enough: the phone then locks itself after its usual 30 seconds, in the middle of a question. We ask again at
+ * every touch until it is granted, and again whenever the page is shown or the browser lets the lock go.
  */
-export function useWakeLock(enabled = true) {
+export function useWakeLock(enabled = true): boolean {
+  const [held, setHeld] = useState(false);
   useEffect(() => {
-    if (!enabled) return;
-    type Sentinel = { release: () => Promise<void> };
-    const wl = (navigator as Navigator & { wakeLock?: { request: (t: 'screen') => Promise<Sentinel> } }).wakeLock;
-    if (!wl) return;
+    const wl = (navigator as Navigator & { wakeLock?: WakeLock }).wakeLock;
+    if (!enabled || !wl) return;
     let lock: Sentinel | null = null;
     let alive = true;
-    const take = async () => {
-      if (document.visibilityState !== 'visible') return;
-      try {
-        const l = await wl.request('screen');
-        if (alive) lock = l;
-        else void l.release();
-      } catch {
-        /* not allowed right now (battery saver); the next visibility change tries again */
-      }
+    let retry: ReturnType<typeof setTimeout> | null = null;
+    // Must call request() inside the touch itself: that is what the iPhone checks.
+    const take = () => {
+      if (lock || document.visibilityState !== 'visible') return;
+      wl.request('screen').then(
+        (l) => {
+          if (!alive || lock) return void l.release().catch(() => undefined);
+          lock = l;
+          setHeld(true);
+          l.addEventListener('release', () => {
+            if (lock !== l) return;
+            lock = null;
+            if (!alive) return;
+            setHeld(false);
+            retry = setTimeout(take, 1000);
+          });
+        },
+        () => undefined, // not allowed yet, or the battery is low: the next touch asks again
+      );
     };
-    void take();
+    take();
+    // A finger counts as a touch when it lifts, not when it lands.
+    const touches = ['pointerup', 'touchend', 'click', 'keydown'] as const;
+    touches.forEach((e) => window.addEventListener(e, take, { passive: true, capture: true }));
     document.addEventListener('visibilitychange', take);
     return () => {
       alive = false;
+      if (retry) clearTimeout(retry);
+      touches.forEach((e) => window.removeEventListener(e, take, { capture: true }));
       document.removeEventListener('visibilitychange', take);
       void lock?.release().catch(() => undefined);
     };
   }, [enabled]);
+  return held;
 }

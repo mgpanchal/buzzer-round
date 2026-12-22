@@ -49,8 +49,9 @@ function ready(v: Venue, ms = 8000) {
 
 /**
  * Watches everything the server sends, from outside, and checks THE PROMISE:
- *   the question leave the server only after every playing team's phone has answered "I have the start time",
- *   and before that time comes. And the answer itself never leaves before the reveal.
+ *   the question leaves the server only after every playing team's phone has answered "I have the start time",
+ *   and before that time comes. Two exceptions, because the show never waits for a phone: one that is off, and
+ *   one that did not answer for 2.5 s. And the answer itself never leaves before the reveal.
  */
 function watchPromise(v: Venue, needed: () => string[]) {
   const bad: string[] = [];
@@ -58,6 +59,9 @@ function watchPromise(v: Venue, needed: () => string[]) {
   const told = new Map<number, Set<string>>(); // start time → teams whose answer has ARRIVED
   let covered = true;
   let starts = 0;
+  let without = 0;
+  let firstOffer: number | null = null;
+  const away = (team: string) => ['offline', 'no-phone', 'hidden', 'silent'].includes((v.hub as unknown as { phoneWhy(t: string): string | null }).phoneWhy(team) ?? '');
   v.onArrive = (from, m) => {
     if (m.t !== 'armed' || !from.team) return;
     const at = offers.get(m.id);
@@ -65,7 +69,11 @@ function watchPromise(v: Venue, needed: () => string[]) {
   };
   v.onSend = (to, data) => {
     const m = JSON.parse(data) as import('./protocol').ServerMsg;
-    if (m.t === 'arm') offers.set(m.id, m.armAt);
+    if (m.t === 'arm') {
+      offers.set(m.id, m.armAt);
+      firstOffer ??= Date.now();
+    }
+    if (m.t === 'disarm') firstOffer = null;
     if (to.role === 'host' || m.t !== 'view') return;
     const cur = v.state.cur;
     if (cur && cur.phase !== 'revealed' && (data.includes(cur.q.answer) || data.includes(cur.q.fact))) bad.push(`${to.role} got the answer in ${cur.phase}`);
@@ -76,14 +84,18 @@ function watchPromise(v: Venue, needed: () => string[]) {
     if (question && covered && g.phase === 'live') {
       starts++;
       const have = told.get(g.armAt!) ?? new Set();
-      const missing = needed().filter((t) => !have.has(t));
-      if (missing.length) bad.push(`question sent while ${missing.join(',')} had not confirmed`);
+      const missing = needed().filter((t) => !have.has(t) && !away(t));
+      if (missing.length) {
+        without++;
+        if (Date.now() - (firstOffer ?? Date.now()) < 2500) bad.push(`question sent while ${missing.join(',')} had not confirmed`);
+      }
+      firstOffer = null;
       if (Date.now() >= g.armAt!) bad.push('question sent after the start time');
     }
     if (question && (g.phase === 'ready' || g.paused)) bad.push(`question sent while ${g.paused ? 'paused' : 'not started'}`);
     covered = !question;
   };
-  return { bad, get starts() { return starts; } };
+  return { bad, get starts() { return starts; }, get without() { return without; } };
 }
 
 describe('the real hub', () => {
@@ -167,14 +179,9 @@ describe('the real hub', () => {
         while (phase(v) === 'live' && Date.now() < armAt + 75_000) {
           closeAt = pressingEndsAt(v.state) ?? closeAt;
           vi.advanceTimersToNextTimer();
-          if (v.state.cur?.paused) break;
         }
         v.onArrive = before;
-        if (v.state.cur?.paused) { // a phone dropped out on this network: the host carries on without it
-          v.cmd({ k: 'reveal' });
-          until(() => phase(v) === 'revealed', 2000);
-          continue;
-        }
+        expect(v.state.cur?.paused).toBe(false); // whatever the network does, no phone stops the clock
         const list = v.state.cur!.buzzes;
         const upAt = Date.now();
         run(2500); // stragglers
@@ -213,7 +220,7 @@ describe('the real hub', () => {
         until(() => phase(v) === 'revealed', 2000);
       }
       const d = t.delays.sort((a, b) => a - b);
-      console.info(`[hub] ${name}: ${t.names} names, ${promise.starts} starts, list order ${t.right}/${t.pairs}, off ${JSON.stringify(t.why)}, too late ${t.late}, needed a forced start ${t.noStart}, list delay p50 ${Math.round(d[d.length >> 1] ?? 0)} ms`);
+      console.info(`[hub] ${name}: ${t.names} names, ${promise.starts} starts, list order ${t.right}/${t.pairs}, off ${JSON.stringify(t.why)}, too late ${t.late}, needed a forced start ${t.noStart}, started without a slow phone ${promise.without}, list delay p50 ${Math.round(d[d.length >> 1] ?? 0)} ms`);
       v.stop();
       expect(t.names).toBeGreaterThanOrEqual(RACES);
       expect(t.why.other ?? 0).toBe(0);
@@ -224,12 +231,13 @@ describe('the real hub', () => {
 
   /* ---------------------------------------------------------------- starts with things going wrong */
 
-  it(`${RACES * 4} starts with phones hidden, frozen, offline or on bad networks: no question unless all 4 confirmed`, () => {
+  it(`${RACES * 4} starts with phones hidden, frozen, offline or on bad networks: only the projector can hold a start`, () => {
     R = makeRng(77);
     const { v, r } = venue(77, [busy(300), lte(300), wifi(300), busy(200)]);
     passTest(v);
     const promise = watchPromise(v, () => v.phones.map((p) => p.team!));
-    const t = { tries: 0, started: 0, refused: 0, calledOff: 0 };
+    const t = { tries: 0, started: 0, refused: 0, slowest: 0 };
+    const odd: string[] = [];
     v.cmd({ k: 'next' });
     run(3000);
     while (t.tries < RACES * 4) {
@@ -247,10 +255,15 @@ describe('the real hub', () => {
       }, when);
       run(uni(r, 0, 900));
       const id = v.cmd({ k: 'go' });
+      const asked = Date.now();
       until(() => v.host.acks.has(id) && !v.hostView().starting, 12_000);
-      if (phase(v) === 'live') t.started++;
-      else if (v.hostView().startFailed) t.calledOff++;
-      else t.refused++;
+      if (phase(v) === 'live') {
+        t.started++;
+        t.slowest = Math.max(t.slowest, Date.now() - asked);
+      } else {
+        t.refused++;
+        if (fault !== 'screen') odd.push(`${fault}: ${v.host.acks.get(id)?.message}`);
+      }
       run(1200);
       // Put it right again, and take the name back for the next try.
       if (fault === 'hide') p.show();
@@ -263,16 +276,17 @@ describe('the real hub', () => {
       if (phase(v) !== 'ready') { v.cmd({ k: 'undoTo', seq: (v.hub as unknown as { events: { seq: number; ev: { type: string } }[] }).events.findLast((e) => e.ev.type === 'LOAD')!.seq }); run(800); }
       ready(v, 12_000);
     }
-    console.info(`[starts] ${JSON.stringify(t)}, question sent ${promise.starts} times`);
+    console.info(`[starts] ${JSON.stringify(t)}, question sent ${promise.starts} times, ${promise.without} without a phone that was there but did not answer`);
     v.stop();
     expect(promise.bad).toEqual([]);
     expect(promise.starts).toBe(t.started);
-    expect(t.started).toBeGreaterThan(RACES);
-    expect(t.refused).toBeGreaterThan(RACES / 4);
-    expect(t.calledOff).toBeGreaterThan(RACES / 8);
+    expect(odd).toEqual([]);
+    expect(t.slowest).toBeLessThan(7000);
+    expect(t.started).toBeGreaterThan(RACES * 3);
+    expect(t.refused).toBeGreaterThan(RACES / 8);
   }, 600_000);
 
-  it('Go is refused, with names, until every team and the projector are loaded and the press test is passed', () => {
+  it('Go waits for the press test and the projector, but not for a phone that is hidden or frozen', () => {
     const { v } = venue(3, [0, 1, 2, 3].map(() => steady(60)));
     v.cmd({ k: 'next' });
     until(() => phase(v) === 'ready', 3000);
@@ -284,26 +298,25 @@ describe('the real hub', () => {
     gr.hide();
     run(300);
     expect(v.hostView().ready.teams.find((t) => t.team === 'GR')).toMatchObject({ ok: false, why: 'hidden' });
-    expect(ask()).toMatchObject({ ok: false, message: expect.stringContaining('Golden Rays') });
+    expect(v.hostView().ready.teams.find((t) => t.team === 'GR')!.hold).toBe(false);
     gr.show();
     run(300);
     gr.frozen = true; // the connection still looks open, but nothing on the page runs
     run(4500);
-    expect(v.hostView().ready.teams.find((t) => t.team === 'GR')).toMatchObject({ ok: false, why: 'silent' });
-    gr.frozen = false;
+    expect(v.hostView().ready.teams.find((t) => t.team === 'GR')).toMatchObject({ ok: false, why: 'silent', hold: false });
     v.screen.started = false;
     run(1500);
     expect(ask()).toMatchObject({ ok: false, message: expect.stringContaining('projector') });
     v.screen.started = true;
     run(1500);
-    expect(v.hostView().ready.all).toBe(true);
+    expect(v.hostView().ready.all).toBe(false); // Golden Rays' phone is still frozen
     expect(ask().ok).toBe(true);
     run(2500);
     expect(phase(v)).toBe('live');
     v.stop();
   });
 
-  it('a phone that never answers: no question, the host is told who, and can start without that team', () => {
+  it('a phone whose network dies at the very moment of Go: the show starts without it, within seconds', () => {
     const { v } = venue(4, [0, 1, 2, 3].map(() => steady(60)));
     passTest(v);
     v.cmd({ k: 'next' });
@@ -314,13 +327,9 @@ describe('the real hub', () => {
     v.cmd({ k: 'go' });
     run(1000);
     expect(hostOf(v).starting).toMatchObject({ kind: 'go', waiting: ['TT'] });
-    run(9000);
-    expect(phase(v)).toBe('ready');
-    expect(hostOf(v).startFailed).toMatchObject({ teams: ['TT'] });
-    expect(screenOf(v).game!.text).toBeNull();
-    v.cmd({ k: 'go', force: true });
-    run(3000);
+    run(3500);
     expect(phase(v)).toBe('live');
+    expect(screenOf(v).game!.text).not.toBeNull();
     expect(v.state.cur!.needs).not.toContain('TT');
     expect(v.state.cur!.paused).toBe(false);
     v.stop();
@@ -412,7 +421,33 @@ describe('the real hub', () => {
 
   /* ---------------------------------------------------------------- a phone or the projector drops */
 
-  it('a phone drops during a name: the clock stops, the question are covered, presses stand, times continue', () => {
+  it('a phone drops during a question: the clock runs on, and the phone can still buzz when it is back', () => {
+    const { v } = venue(9, [0, 1, 2, 3].map(() => steady(60)));
+    passTest(v);
+    goLive(v);
+    const armAt = v.state.cur!.armAt!;
+    const [, tt, gr] = v.phones;
+    run(2000);
+    gr.disconnect();
+    run(8000);
+    expect(v.state.cur!.paused).toBe(false);
+    expect(screenOf(v).game!.text).not.toBeNull();
+    expect(screenOf(v).teams.find((t) => t.id === 'GR')!.away).toBe(true);
+    expect(hostOf(v).ready.teams.find((t) => t.team === 'GR')).toMatchObject({ ok: false, why: 'offline', hold: false });
+    gr.connect();
+    run(1500);
+    expect(phoneOf(v, 'GR').mode).toBe('live');
+    const at = Date.now() - armAt;
+    expect(gr.press()).not.toBeNull();
+    run(1000);
+    tt.press();
+    until(() => phase(v) === 'buzzed', 14_000);
+    expect(v.state.cur!.buzzes.map((b) => b.team)).toEqual(['GR', 'TT']);
+    expect(Math.abs(v.state.cur!.buzzes[0].ms! - at)).toBeLessThan(60);
+    v.stop();
+  });
+
+  it('the host stops the clock: Carry on never waits for a phone, and times go on where they stood', () => {
     const { v } = venue(9, [0, 1, 2, 3].map(() => steady(60)));
     passTest(v);
     goLive(v);
@@ -421,22 +456,15 @@ describe('the real hub', () => {
     run(armAt + 5000 - Date.now());
     tt.press();
     run(1000);
-    gr.disconnect();
-    until(() => v.state.cur!.paused, 5000);
-    const pausedAfter = Date.now() - armAt;
-    expect(v.state.cur!.heldBy).toEqual(['GR']);
-    run(300);
-    expect(screenOf(v).game).toMatchObject({ paused: true, heldBy: ['GR'] });
-    expect(screenOf(v).game!.text).toBeNull();
-    run(40_000); // a long fix
-    expect(phase(v)).toBe('live');
+    v.cmd({ k: 'pause' });
+    until(() => v.state.cur!.paused, 3000);
+    const pausedAfter = v.state.cur!.pausedAt! - armAt;
+    sc.disconnect();
+    run(40_000);
+    expect(screenOf(v).game).toMatchObject({ paused: true, text: null });
     const id = v.cmd({ k: 'resume' });
-    run(300);
-    expect(v.host.acks.get(id)).toMatchObject({ ok: false, message: expect.stringContaining('Golden Rays') });
-    gr.connect();
-    expect(ready(v, 12_000)).toBe(true);
-    v.cmd({ k: 'resume' });
     until(() => !v.state.cur!.paused, 5000);
+    expect(v.host.acks.get(id)).toMatchObject({ ok: true });
     const arm2 = v.state.cur!.armAt!;
     run(arm2 + 2000 - Date.now());
     gr.press();
@@ -448,7 +476,6 @@ describe('the real hub', () => {
     // The others' 10 s also stood still: about 10 − (paused − 5) − 2 s are left.
     until(() => phase(v) === 'buzzed', 15_000);
     expect(Math.abs(Date.now() - arm2 - (15_000 - pausedAfter))).toBeLessThan(900);
-    void sc;
     v.stop();
   });
 
@@ -474,7 +501,7 @@ describe('the real hub', () => {
     goLive(v);
     const old = v.state.cur!.q;
     const total = v.state.qs.length;
-    v.phones[0].disconnect();
+    v.cmd({ k: 'pause' });
     until(() => v.state.cur!.paused, 5000);
     v.cmd({ k: 'swap' });
     run(500);

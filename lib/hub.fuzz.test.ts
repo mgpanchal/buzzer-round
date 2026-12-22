@@ -28,7 +28,7 @@ function randomCommand(r: Rng, v: Venue): Command {
   const k = pick(r, [
     'go', 'go', 'go', 'next', 'next', 'correct', 'correct', 'wrong', 'wrong', 'reveal', 'reveal', 'reveal', 'pause', 'resume', 'addTime', 'clue', 'clue', 'pairStep', 'closeBuzz', 'closeBuzz', 'swapName', 'resume', 'adjust',
     'manualBuzz', 'overrule', 'clip', 'clip', 'mute', 'again', 'again', 'cue', 'take', 'scene', 'autopilot', 'break', 'end', 'reopen', 'tiebreak', 'undo', 'undo',
-    'redo', 'undoTo', 'testStart', 'testStop', 'volume', 'load',
+    'redo', 'undoTo', 'testStart', 'testStop', 'volume', 'load', 'resetPhones',
   ] as const);
   switch (k) {
     case 'addTime': return { k, sec: Math.ceil(uni(r, 1, 30)) };
@@ -124,6 +124,7 @@ describe('flow fuzz: random actions against the real hub', () => {
           what = `reconnect ${p.team}`;
           p.disconnect();
           vi.advanceTimersByTime(uni(r, 0, 3000));
+          store.pairDevice(v.d, p.team!, `dev-${p.team}-0001`, 'scans the code again'); // after Reset all phones
           p.connect();
         } else if (roll < 0.875) {
           const p = pick(r, [...v.phones, v.screen]);
@@ -147,6 +148,7 @@ describe('flow fuzz: random actions against the real hub', () => {
         if (ph) note(`step ${i} (${what}): ${ph}`);
         const hub = v.hub as unknown as { deadlineTimer: unknown; start_: unknown };
         if (hub.start_ && (!s.cur || (s.cur.phase !== 'ready' && s.cur.phase !== 'closed' && !(s.cur.phase === 'live' && s.cur.paused)))) note(`step ${i} (${what}): a start is being confirmed in ${s.cur?.phase}`);
+        if (s.cur?.paused && s.cur.heldBy?.some((x) => x !== 'screen')) note(`step ${i} (${what}): a phone stopped the clock`);
         if (s.cur && s.cur.phase !== 'revealed' && new Set(s.cur.buzzes.map((b) => b.team)).size !== s.cur.buzzes.length) note(`step ${i} (${what}): a team is on the list twice`);
         if (s.cur?.phase === 'live' && !s.cur.paused && !hub.deadlineTimer) note(`step ${i} (${what}): running clock with no deadline timer`);
         if (scoreOf(s) !== before) {

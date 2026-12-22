@@ -62,7 +62,7 @@ export default function RulesPage({ initial, counts }: { initial: Rules; counts:
           <Row t="Time to answer" s="You still decide when it is over"><Num label="Seconds to answer" value={r.answerSec} onSet={(n) => set({ answerSec: n })} min={2} max={120} unit="s" /></Row>
           <Row t="When the buzzers open again" s="After a clue, or when everyone on the list was wrong"><Num label="Seconds when the buzzers open again" value={r.againSec} onSet={(n) => set({ againSec: n })} min={5} max={300} unit="s" /></Row>
           <Row t="Pressing too early" s="The buzzer sleeps for this long"><Num label="Milliseconds of sleep after an early press" value={r.cooldownMs} onSet={(n) => set({ cooldownMs: n })} min={0} max={5000} unit="ms" /></Row>
-          <Row t="Stop the clock if a phone or the projector drops out" s="The question is covered until you carry on"><Toggle on={r.autoPause} label="Stop the clock by itself" onChange={(on) => set({ autoPause: on })} /></Row>
+          <Row t="Stop the clock if the projector goes dark" s="A phone that drops out never stops the show. That team can come back at any time"><Toggle on={r.autoPause} label="Stop the clock by itself" onChange={(on) => set({ autoPause: on })} /></Row>
         </Card>
         <Card title="Songs, videos and the projector">
           <Row t="Replays for each clip" s="Each question can have its own number"><Num label="Replays" value={r.replays} onSet={(n) => set({ replays: n })} min={0} max={5} /></Row>
