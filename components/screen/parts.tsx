@@ -61,7 +61,7 @@ export function Head({ v, g, note }: { v: ScreenView; g: GameView; note?: ReactN
   return (
     <div style={{ display: 'grid', gridTemplateColumns: '1fr auto 1fr', alignItems: 'center', gap: 16 }}>
       <div style={{ display: 'flex', gap: 10 }}>
-        <span className="chip pink"><Icon n={g.kind} s={18} />{g.tiebreak ? 'Sudden death' : `Round ${g.roundNo} · ${g.format ? g.roundName : KIND_LABEL[g.kind]}`}</span>
+        <span className="chip pink"><Icon n={g.kind} s={18} />{g.tiebreak ? 'Sudden death' : v.roundRobin ? g.roundName : `Round ${g.roundNo} · ${g.format ? g.roundName : KIND_LABEL[g.kind]}`}</span>
         {!g.tiebreak && <span className="chip num">Question {g.no} / {v.total}</span>}
       </div>
       <Word />

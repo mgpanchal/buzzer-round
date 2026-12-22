@@ -36,7 +36,7 @@ export default function Preview({slides,screen}: {slides:{game:GameView;clues:st
       <span className="pill gold">Preview only</span>
       <button className="btn" onClick={()=>pick(index-1)}>← Back</button>
       <select className="btn" aria-label="Preview question" value={index} onChange={e=>pick(Number(e.target.value))}>
-        {slides.map(({game:g},i)=><option key={i} value={i}>{g.tiebreak ? 'Tie '+g.noInRound : 'R'+g.roundNo+' · Q'+g.no}. {g.roundName}</option>)}
+        {slides.map(({game:g},i)=><option key={i} value={i}>{g.tiebreak ? 'Tie '+g.noInRound : 'Q'+g.no}. {g.roundName}</option>)}
       </select>
       {clues.length>0 && <button className="btn" onClick={()=>setStep((step+1)%3)}>{step===2?'Reset clues':'Next clue'}</button>}
       <button className="btn gold" onClick={()=>pick(index+1)}>Next →</button>

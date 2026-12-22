@@ -36,7 +36,7 @@ export function Title({ v }: { v: ScreenView }) {
           ))}
         </h1>
         <div style={{ fontWeight: 700, fontSize: 36, lineHeight: 1.1, marginTop: 10 }}>Guess it. <span style={{ color: '#ff3d9a' }}>Buzz it.</span> <span style={{ color: '#ffc940' }}>Say it.</span></div>
-        <span className="chip num">{v.total} questions{rounds > 1 ? ` · ${rounds} rounds` : ''} · {v.roundRobin ? '8 categories' : '1 champion'}</span>
+        <span className="chip num">{v.total} questions{!v.roundRobin && rounds > 1 ? ` · ${rounds} rounds` : ''} · {v.roundRobin ? '8 categories' : '1 champion'}</span>
       </div>
       <div style={{ display: 'flex', gap: 72, alignItems: 'flex-end' }}>
         {v.teams.map((t) => (
@@ -248,7 +248,7 @@ export function Scoreboard({ v }: { v: ScreenView }) {
           <div className="kicker num" style={{ color: '#22e1ff' }}>{v.played} of {v.total} questions played</div>
           <h1 style={{ fontWeight: 800, fontSize: 54, lineHeight: 1.05, marginTop: 8 }}>{v.ended ? 'Final scores' : 'Scoreboard'}</h1>
         </div>
-        {!v.ended && v.played < v.total && v.round && <span className="chip">{v.round.no > v.rounds.length ? 'Sudden death' : `Round ${v.round.no} · ${v.round.name}`}</span>}
+        {!v.ended && v.played < v.total && v.round && <span className="chip">{v.round.no > v.rounds.length ? 'Sudden death' : v.roundRobin ? v.round.name : `Round ${v.round.no} · ${v.round.name}`}</span>}
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         {rows.map((t, i) => (

@@ -67,15 +67,15 @@ function QuestionList({ v, run, hidden }: { v: HostView; run: Run; hidden: boole
   }, [cur?.id]);
   return (
     <div className="card" style={{ flex: 1, padding: '11px 8px 8px', display: 'flex', flexDirection: 'column', minHeight: 140 }}>
-      <h2 className="lbl" style={{ margin: '0 8px 6px' }}>{cur?.game.tiebreak ? 'Sudden death' : `Round ${round}`}{hidden ? ', answers hidden' : ''}</h2>
+      <h2 className="lbl" style={{ margin: '0 8px 6px' }}>{cur?.game.tiebreak ? 'Sudden death' : v.roundRobin ? list[0]?.section : `Round ${round}`}{hidden ? ', answers hidden' : ''}</h2>
       {v.roundRobin && <a className="btn sm" style={{marginBottom:8}} href="/buzzer/host/preview/" target="_blank" rel="noopener">Preview categories ↗</a>}
       {v.questions[0]?.section && (
-        <select className="btn" aria-label="Jump to round" disabled={!canLoad || v.ended} value="" style={{ width: '100%', marginBottom: 8 }}
+        <select className="btn" aria-label={v.roundRobin ? 'Jump to questions' : 'Jump to round'} disabled={!canLoad || v.ended} value="" style={{ width: '100%', marginBottom: 8 }}
           onChange={e => { if (e.target.value) run({k:'load', idx:Number(e.target.value)}); }}>
-          <option value="">Jump to round…</option>
+          <option value="">{v.roundRobin ? 'Jump to questions…' : 'Jump to round…'}</option>
           {v.questions.filter((q,i,qs) => q.section && q.round !== qs[i-1]?.round).map(q => {
             const next = v.questions.find(x => x.round === q.round && !x.outcome);
-            return <option key={q.round} value={next?.idx ?? ''} disabled={!next}>{q.round}. {q.section}</option>;
+            return <option key={q.round} value={next?.idx ?? ''} disabled={!next}>{v.roundRobin ? q.section : `${q.round}. ${q.section}`}</option>;
           })}
         </select>
       )}
