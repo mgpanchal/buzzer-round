@@ -323,7 +323,7 @@ export class Hub {
     return { teams, screen: { ok: sw === null, why: sw }, all: sw === null && teams.every((t) => t.ok), needsTest: first && teams.some((t) => t.ok && !t.tested) };
   }
 
-  /** Twice a second: tell the host and the projector when readiness changes, and stop the clock if a phone drops. */
+  /** Twice a second: tell the host and the projector when readiness changes, and apply the live disconnect policy. */
   private watch() {
     const r = this.readiness();
     const sig = JSON.stringify(r);
@@ -341,8 +341,10 @@ export class Hub {
       this.goneSince.set(id, since);
       if (why === 'silent' || now - since >= grace) dropped.push(id);
     };
-    // A team that has already pressed does not need its phone any more for this question.
-    for (const t of c.needs ?? []) if (!c.locked.includes(t) && !c.buzzes.some((b) => b.team === t)) check(t, this.phoneWhy(t, now), DROP_GRACE);
+    // Round-robin phone drops only update the team cards. Keep projector protection.
+    if (!this.state.qs[0]?.topic) {
+      for (const t of c.needs ?? []) if (!c.locked.includes(t) && !c.buzzes.some((b) => b.team === t)) check(t, this.phoneWhy(t, now), DROP_GRACE);
+    }
     if (c.needsScreen) check('screen', this.screenWhy(now), DROP_GRACE_SCREEN);
     if (!dropped.length) return;
     this.goneSince.clear();

@@ -412,6 +412,30 @@ describe('the real hub', () => {
 
   /* ---------------------------------------------------------------- a phone or the projector drops */
 
+  it('round-robin keeps the prompt and deadline during a phone dropout and recovery', () => {
+    const { v } = venue(9, [0, 1, 2, 3].map(() => steady(60)));
+    v.state.qs[0].topic = 'Emoji movies';
+    passTest(v);
+    goLive(v);
+    const { armAt, endsAt } = v.state.cur!;
+    run(armAt! + 1000 - Date.now());
+    const text = screenOf(v).game!.text;
+    expect(text).toBeTruthy();
+    const [sc, , gr] = v.phones;
+    gr.disconnect();
+    run(6000);
+    expect(screenOf(v).game).toMatchObject({ paused: false, text, endsAt, answer: null });
+    expect(screenOf(v).teams.find(t => t.id === 'GR')?.online).toBe(false);
+    sc.press();
+    run(400);
+    expect(screenOf(v).game!.pressed).toContain('SC');
+    gr.connect();
+    expect(ready(v, 12000)).toBe(true);
+    run(500);
+    expect(screenOf(v).teams.find(t => t.id === 'GR')?.ready).toBe(true);
+    expect(v.state.cur!.paused).toBe(false);
+  });
+
   it('a phone drops during a name: the clock stops, the question are covered, presses stand, times continue', () => {
     const { v } = venue(9, [0, 1, 2, 3].map(() => steady(60)));
     passTest(v);

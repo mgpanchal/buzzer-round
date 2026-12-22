@@ -145,13 +145,16 @@ export function Strip({ teams, g, armed = false }: { teams: TeamView[]; g?: Game
         const got = g?.phase === 'revealed' && g.solvedBy === t.id;
         const out = t.locked && !got;
         const [text, good] = stateOf(t, g, armed);
-        const lit = !!g && !out && (good || (g.phase === 'live' && armed && !g.paused));
+        const warn = !out && !t.ready && (g?.phase === 'ready' || g?.phase === 'live');
+        const lit = !warn && !!g && !out && (good || (g.phase === 'live' && armed && !g.paused));
         return (
-          <div key={t.id} className="team" style={{ ['--tc' as string]: out ? '#4a4466' : t.color, opacity: out ? 0.6 : 1 }}>
+          <div key={t.id} className="team" style={{ ['--tc' as string]: out ? '#4a4466' : t.color, opacity: out ? 0.6 : 1, outline: warn ? '4px solid #ffc940' : undefined }}>
             <img src={logo(t.id)} alt="" style={{ filter: out ? 'grayscale(1)' : undefined }} />
             <div style={{ minWidth: 0 }}>
               <b>{t.name}</b>
-              <small style={{ color: good ? '#3ddc84' : undefined }}><span className={`lamp${lit ? '' : ' off'}`} />{text}</small>
+              <small role="status" style={{ color: warn ? '#ffc940' : good ? '#3ddc84' : undefined }}>
+                {warn ? (t.online ? '⚠ Check phone' : '⚠ Phone offline') : <><span className={`lamp${lit ? '' : ' off'}`} />{text}</>}
+              </small>
             </div>
             <div className="sc num">{pts(t.score)}</div>
           </div>
