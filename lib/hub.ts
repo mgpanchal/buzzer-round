@@ -1053,7 +1053,7 @@ export class Hub {
       case 'test':
         if (cl.role === 'phone' && this.test.active && this.test.startedAt !== null && this.test.results[cl.team!] === undefined) {
           const now = clockNow();
-          if (now < this.test.startedAt - 150) return;
+          if (now < this.test.startedAt - 150 || m.at < this.test.startedAt - STALE_PRESS) return;
           this.test.results[cl.team!] = Math.max(0, creditPress(m.at, now, this.test.startedAt, this.allowanceFor(cl)) - this.test.startedAt);
           if (cl.device) this.proved.set(cl.team!, cl.device);
           this.setCue('test', cl.team);
