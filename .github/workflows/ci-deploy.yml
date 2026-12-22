@@ -1,0 +1,64 @@
+# Every push and pull request: type check, lint, all tests and the production build.
+# A push to main that passes all of that goes live at https://mpanchal.com/buzzer/.
+# The deploy key is a GitHub secret of the "production" environment (main only). On the server it can do one
+# thing: run /srv/mpanchal/bin/buzzer-deploy, which builds beside the live version, health-checks it and rolls
+# back by itself if anything is wrong.
+name: Check and deploy
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+        env:
+          BUZZER_DATA_DIR: ${{ runner.temp }}/buzzer-test-data
+      - run: npm run build
+        env:
+          NEXT_TELEMETRY_DISABLED: 1
+
+  deploy:
+    needs: check
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: https://mpanchal.com/buzzer/
+    concurrency:
+      group: deploy-buzzer
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - name: Put it live
+        env:
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          HOST: ${{ secrets.DEPLOY_HOST }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts
+          # Only the files in git: no secrets, no local data.
+          git archive --format=tar.gz HEAD | ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o BatchMode=yes -o ServerAliveInterval=30 "$HOST" "deploy $GITHUB_SHA"
+      - name: Check from outside
+        run: |
+          for p in /buzzer/api/health/ /buzzer/ /buzzer/host/login/; do
+            c=$(curl -s -o /dev/null -w '%{http_code}' "https://mpanchal.com$p"); echo "$p $c"; [ "$c" = 200 ]
+          done

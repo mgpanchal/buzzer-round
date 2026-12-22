@@ -93,4 +93,10 @@ Never commit `.env.local`, `.data/` or anything with a real PIN or secret.
 - Plain words on every screen, for people at an office party.
 - This Next.js version has breaking changes from older ones: read `AGENTS.md`.
 
-Putting a change live is done by the owner.
+## Going live
+
+Push to `main` (or merge a pull request into it). GitHub Actions (`.github/workflows/ci-deploy.yml`) then runs the type check, lint, all tests and the build, and only if all of them pass it puts the new version live at `https://mpanchal.com/buzzer/`. The server builds it beside the running version, checks it, and puts the old one back by itself if a check fails. Watch it under the **Actions** tab.
+
+Before pushing to `main` during an event, ask the owner: a deploy restarts the game for about two seconds (phones and the projector reconnect by themselves, scores are kept).
+
+Pull requests and other branches are only checked, never deployed.
