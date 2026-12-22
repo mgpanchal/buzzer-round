@@ -159,7 +159,8 @@ export default function GameScene({ v, now }: { v: ScreenView; now: number }) {
   if ((g.phase === 'buzzed' || g.phase === 'judged') && g.winner) return <Answering v={v} g={g} now={now} />;
   if (g.phase === 'revealed' && g.answer) return <Answer v={v} g={g} />;
   const armed = g.phase === 'live' && g.armAt !== null && now >= g.armAt;
-  if ((g.phase === 'ready' && g.text === null) || (g.phase === 'live' && (g.paused || !armed))) return <Covered v={v} g={g} />;
+  const reading = v.roundRobin && g.text !== null && (g.phase === 'ready' || (g.phase === 'live' && !armed && !g.paused));
+  if ((g.phase === 'ready' && g.text === null) || (g.phase === 'live' && !reading && (g.paused || !armed))) return <Covered v={v} g={g} />;
 
   const m = g.media;
   const visual = !!m && (g.kind === 'video' || g.kind === 'picture');
@@ -175,9 +176,10 @@ export default function GameScene({ v, now }: { v: ScreenView; now: number }) {
       <div style={{ fontWeight: 800, fontSize: visual ? 46 : 64, lineHeight: 1, letterSpacing: '.03em', color: '#ff8a96', textShadow: '0 0 30px rgba(255,77,94,.5)', animation: 'slam .5s both' }}>{g.wrongBy.length ? 'NOBODY GOT IT' : 'TIME’S UP'}</div>
       <div className="kicker" style={{ color: '#fff' }}>The answer is coming…</div>
     </div>
-  ) : first ? <Live text={playing ? `${g.kind === 'video' ? 'Watch' : 'Listen'} first, then buzz` : 'Buzzers open now'} dim />
+  ) : reading ? <Live text={g.starting || g.phase === 'live' ? 'Buzzers opening…' : 'Wait for the buzzers'} dim />
+    : first ? <Live text={playing ? `${g.kind === 'video' ? 'Watch' : 'Listen'} first, then buzz` : 'Buzzers open now'} dim />
     : <Live calm={v.calm} text={g.closing ? (visual ? 'Last chance' : `${g.pressed.length} pressed · last chance`) : again ? 'Open again' : 'Buzzers live'} />;
-  const ring = !closed && !first && <Ring left={left} total={g.closing ? Math.max(1, g.othersMs) : g.buzzMs} size={visual ? 148 : 112} />;
+  const ring = !reading && !closed && !first && <Ring left={left} total={g.closing ? Math.max(1, g.othersMs) : g.buzzMs} size={visual ? 148 : 112} />;
   const clue = g.clue ? (
     <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'center', gap: 14, padding: '11px 28px', borderRadius: visual ? 22 : 999, background: '#ffc940', color: '#1c0f3a', boxShadow: '0 0 50px rgba(255,201,64,.45)', animation: 'slam .5s ease-out both', fontWeight: 800, fontSize: fit(g.clue, visual ? 26 : 30), lineHeight: 1.15 }}>
       <span style={{ fontSize: 17, letterSpacing: '.16em' }}>CLUE</span><span>{g.clue}</span>

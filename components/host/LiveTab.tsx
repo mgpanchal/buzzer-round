@@ -68,7 +68,7 @@ function QuestionList({ v, run, hidden }: { v: HostView; run: Run; hidden: boole
   return (
     <div className="card" style={{ flex: 1, padding: '11px 8px 8px', display: 'flex', flexDirection: 'column', minHeight: 140 }}>
       <h2 className="lbl" style={{ margin: '0 8px 6px' }}>{cur?.game.tiebreak ? 'Sudden death' : `Round ${round}`}{hidden ? ', answers hidden' : ''}</h2>
-      {v.questions[0]?.section?.startsWith('Questions ') && <a className="btn sm" style={{marginBottom:8}} href="/buzzer/host/preview/" target="_blank" rel="noopener">Preview categories ↗</a>}
+      {v.roundRobin && <a className="btn sm" style={{marginBottom:8}} href="/buzzer/host/preview/" target="_blank" rel="noopener">Preview categories ↗</a>}
       {v.questions[0]?.section && (
         <select className="btn" aria-label="Jump to round" disabled={!canLoad || v.ended} value="" style={{ width: '100%', marginBottom: 8 }}
           onChange={e => { if (e.target.value) run({k:'load', idx:Number(e.target.value)}); }}>
@@ -217,7 +217,7 @@ function Stage({ v, c, run, now, name }: { v: HostView; c: HostCurrent; run: Run
       );
     }
     const played = !!g.media?.plays;
-    return <LoadCheck v={v} run={run} kind="go" hotkey="Space" label={played ? 'Open the buzzers' : clip ? (c.buzzFrom === 'end' ? `Go: play the ${noun} first` : `Go: play the ${noun}, open the buzzers`) : 'Go: show it, open the buzzers'} />;
+    return <LoadCheck v={v} run={run} kind="go" hotkey="Space" label={played || v.roundRobin ? 'Open the buzzers' : clip ? (c.buzzFrom === 'end' ? `Go: play the ${noun} first` : `Go: play the ${noun}, open the buzzers`) : 'Go: show it, open the buzzers'} />;
   }
   if (g.phase === 'live' && g.paused) {
     return (
@@ -365,7 +365,7 @@ export default function LiveTab({ v, run, now, name, priv, peek, setPeek }: { v:
         {!c ? (
           <div className="card" style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 14, padding: 30, textAlign: 'center' }}>
             <h1 className="disp" style={{ fontSize: 46, lineHeight: 1.05, color: 'var(--goldt)' }}>{v.ended ? 'The show has ended' : v.total ? 'Ready when you are' : 'No questions yet'}</h1>
-            <p style={{ fontSize: 17, color: '#d9d0f5', maxWidth: 520 }}>{v.ended ? 'The champions are on the projector. You can open the show again in Setup.' : v.total ? 'Press Pair buzzers on the right, then Next question. The round intro comes up by itself.' : 'Write your questions in Settings. Only questions that are ready come into the show.'}</p>
+            <p style={{ fontSize: 17, color: '#d9d0f5', maxWidth: 520 }}>{v.ended ? 'The champions are on the projector. You can open the show again in Setup.' : v.roundRobin ? 'Pair and test the buzzers first. Next question puts the question on screen immediately. Press Space to open the buzzers.' : v.total ? 'Press Pair buzzers on the right, then Next question. The round intro comes up by itself.' : 'Write your questions in Settings. Only questions that are ready come into the show.'}</p>
             {v.unfinished > 0 && <p style={{ fontSize: 16, color: 'var(--warn)' }}>{v.unfinished} question{v.unfinished === 1 ? ' is' : 's are'} not ready and will not be played. <a href="/buzzer/host/settings/questions/">Finish them</a></p>}
           </div>
         ) : (

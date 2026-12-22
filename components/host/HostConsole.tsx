@@ -109,7 +109,7 @@ export default function HostConsole() {
       return v.total ? { label: 'Crown the champions', key: '', cmd: { k: 'end' }, tone: 'gold' } : wait('No questions yet');
     }
     switch (g?.phase) {
-      case 'ready': return g.listening ? wait('Playing first') : v.starting ? wait('Starting') : v.ready.all && !v.ready.needsTest ? { label: 'Go', key: 'Space', cmd: { k: 'go' }, tone: 'gold' } : wait(v.ready.all ? 'Test the buzzers first' : 'Waiting for buzzers');
+      case 'ready': return g.listening ? wait('Playing first') : v.starting ? wait('Starting') : v.ready.all && !v.ready.needsTest ? { label: v.roundRobin ? 'Open buzzers' : 'Go', key: 'Space', cmd: { k: 'go' }, tone: 'gold' } : wait(v.ready.all ? 'Test the buzzers first' : 'Waiting for buzzers');
       case 'live': return g.paused ? (v.ready.all && !v.starting ? { label: 'Carry on', key: 'P', cmd: { k: 'resume' }, tone: 'gold' } : wait('Waiting for buzzers')) : g.closing ? { label: 'Show the list', key: '', cmd: { k: 'closeBuzz' }, tone: 'gold' } : wait('Waiting for a buzz');
       case 'buzzed': return { label: 'Correct', key: 'C', cmd: { k: 'correct' }, tone: 'yes' };
       default: return { label: 'Show the answer', key: 'Space', cmd: { k: 'reveal' }, tone: 'gold' };
@@ -135,7 +135,7 @@ export default function HostConsole() {
       if (e.shiftKey) {
         const n = Number(e.code.replace('Digit', ''));
         if (n >= 1 && n <= v.teams.length) return void run({ k: 'manualBuzz', team: v.teams[n - 1].id });
-        const sc = SCENE_LIST.find((x) => x.key === k);
+        const sc = SCENE_LIST.find((x) => x.key === k && !(v.roundRobin && x.scene === 'round'));
         if (sc?.scene === 'pairing') void run(pairStart(v));
         else if (sc && sc.scene !== 'break') void run({ k: 'cue', scene: sc.scene });
         return;

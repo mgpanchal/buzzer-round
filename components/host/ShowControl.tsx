@@ -52,7 +52,7 @@ export default function ShowControl({ v, run }: { v: HostView; run: (c: Command)
         <button type="button" className={`btn sm${v.preview ? ' no' : ''}`} style={{ marginLeft: 'auto' }} disabled={!v.preview} onClick={() => run({ k: 'take' })}>Put on air <span className="kbd">T</span></button>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6 }}>
-        {SCENE_LIST.map((x) => {
+        {SCENE_LIST.filter(x => !v.roundRobin || x.scene !== 'round').map((x) => {
           const air = v.program === x.scene;
           const next = v.preview === x.scene;
           return (
@@ -70,7 +70,7 @@ export default function ShowControl({ v, run }: { v: HostView; run: (c: Command)
             {[2, 5, 10, 15, 20, 30].map((m) => <option key={m} value={m}>{m} min</option>)}
           </select>
         </label>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 7, marginLeft: 'auto' }} title="The projector changes by itself: round intro, question, answer">
+        <label style={{ display: 'flex', alignItems: 'center', gap: 7, marginLeft: 'auto' }} title="Automatically switch projector scenes">
           Change by itself
           <button type="button" className="tg" role="switch" aria-checked={v.autopilot} aria-label="Projector changes by itself" onClick={() => run({ k: 'autopilot', on: !v.autopilot })} />
         </label>

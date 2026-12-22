@@ -35,6 +35,16 @@ it('rotates eight categories, hides future clues and scores the active clue afte
     v.hub.refreshData();
     expect(v.hostView().total).toBe(40);
     expect(v.hostView().spares).toBe(3);
+    cmd({k:'next'});
+    expect(view().program).toBe('game');
+    expect(view().game).toMatchObject({
+      phase:'ready', roundName:'Section 0', instruction:'Guess', text:'Prompt',
+      answer:null, armAt:null, endsAt:null,
+    });
+    cmd({k:'load',idx:8});
+    expect(view().program).toBe('game');
+    expect(view().game?.text).toBe('First');
+    expect(JSON.stringify(view())).not.toContain('Secret');
     cmd({k:'load',idx:39});
     expect(view().game?.tiebreak).toBe(false);
     const topics = v.state.qs.map(q => q.topic);

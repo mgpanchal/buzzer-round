@@ -153,7 +153,7 @@ export interface GameView {
   answerMs: number;
   clue: string | null;
   kind: Kind;
-  /** The question's words. Null until Go (or until its clip starts, when the buzzers open after it). */
+  /** The question's words. Round-robin shows display these on load. Other shows wait for Go or clip playback. */
   text: string | null;
   /** Only once the host shows it. */
   answer: { text: string; sub: string; fact: string } | null;
@@ -289,6 +289,7 @@ export interface HostCurrent {
 }
 
 export interface HostView {
+  roundRobin?: boolean;
   kind: 'host';
   role: 'host';
   show: { id: number; name: string };

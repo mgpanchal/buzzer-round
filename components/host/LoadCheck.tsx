@@ -62,7 +62,7 @@ export default function LoadCheck({ v, run, kind, label, hotkey }: { v: HostView
       </div>
       {failed && !starting && (
         <div role="alert" style={{ padding: '10px 14px', borderRadius: 10, background: 'rgba(215,38,61,.25)', border: '1px solid rgba(255,77,94,.55)', fontSize: 15, fontWeight: 600 }}>
-          Not started: {failed.teams.map(name).join(', ') || 'a phone'} did not confirm in time. The question was never shown. Try again, or start without {failed.teams.length === 1 ? 'that team' : 'them'}.
+          Not started: {failed.teams.map(name).join(', ') || 'a phone'} did not confirm in time. The buzzers stayed closed. Try again, or start without {failed.teams.length === 1 ? 'that team' : 'them'}.
         </div>
       )}
       {needsTest && r.all ? (

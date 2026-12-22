@@ -398,6 +398,8 @@ export function reduce(s: GameState, { at, ev }: Stamped): GameState {
         cur = { ...cur, locked: s.teams.map((t) => t.id).filter((id) => !top.includes(id)) };
       }
       let next: GameState = { ...s, cur };
+      // Round-robin questions go straight on air. GO still arms all phones together.
+      if (cur.q.topic && s.rules?.tieQuestions) return setScene(next, 'game', at);
       if (s.autopilot) next = setScene(next, cur.q.round > (s.rules?.rounds.length ?? 5) ? 'sudden' : prevRound !== cur.q.round ? 'round' : 'game', at);
       return next;
     }

@@ -1191,9 +1191,9 @@ export class Hub {
     const c = s.cur;
     if (!c) return null;
     const cfg = roundCfg(s, c.q.round);
-    // The projector gets the question's words only with Go, after every phone has confirmed the start (or when
-    // its clip starts, if the buzzers open after it). While the clock is stopped they are covered again.
-    const hidden = forScreen && ((c.phase === 'ready' && !c.clip?.plays) || (c.phase === 'live' && c.paused));
+    // Round-robin text is visible for reading before GO. Pauses still cover the question.
+    const reading = c.q.topic && s.rules?.tieQuestions && !c.q.media;
+    const hidden = forScreen && ((c.phase === 'ready' && !reading && !c.clip?.plays) || (c.phase === 'live' && c.paused));
     const first = c.buzzes[0];
     const pressMs = (b: BuzzRec) => b.ms ?? Math.max(0, b.pressAt - (c.armAt ?? b.pressAt));
     const closing = c.phase === 'live' && c.buzzes.length > 0;
@@ -1387,6 +1387,7 @@ export class Hub {
     const screens = [...this.clients].filter((x) => x.role === 'screen' && !x.preview);
     return {
       kind: 'host',
+      roundRobin: !!s.qs[0]?.topic,
       role,
       show: { id: this.showId, name: store.listShows(this.d).find((x) => x.id === this.showId)?.name ?? 'Show' },
       teams,
